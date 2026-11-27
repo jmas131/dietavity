@@ -223,6 +223,20 @@ test('PCM-limit termination wins over a subsequent stdin EPIPE and kills only on
   await assert.rejects(validator(Buffer.from('OggS')), error => error.code === 'audio_too_long');
   assert.deepEqual(child.kills, ['SIGTERM']);
 });
+test('timeout resource termination wins over a subsequent stdin EPIPE', async () => {
+  const child = fakeDecoderChild({ holdOpen: true });
+  child.stdin.destroy = () => queueMicrotask(() => {
+    const error = new Error('EPIPE'); error.code = 'EPIPE'; child.stdin.emit('error', error);
+  });
+  const validator = createEoslessAudioValidator({ prlimitPath: null, useGlobalSlot: false, wallTimeoutMs: 1, spawnFn: () => child });
+  await assert.rejects(validator(Buffer.from('OggS')), error => error.code === 'invalid_attachment' && error.diagnostic === 'twilio_media_audio_decoder_resource_exceeded');
+});
+test('ordinary stdin failure remains a deterministic decoder failure', async () => {
+  const child = fakeDecoderChild({ holdOpen: true });
+  child.stdin.write = () => { const error = new Error('EPIPE'); error.code = 'EPIPE'; throw error; };
+  const validator = createEoslessAudioValidator({ prlimitPath: null, useGlobalSlot: false, spawnFn: () => child });
+  await assert.rejects(validator(Buffer.from('OggS')), error => error.code === 'invalid_attachment' && error.diagnostic === 'twilio_media_audio_decoder_invalid');
+});
 test('a nonresponsive child receives one SIGTERM then one SIGKILL and releases its slot on close', async () => {
   const child = fakeDecoderChild({ holdOpen: true, closeOnKill: false });
   child.kill = signal => {
