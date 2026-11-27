@@ -48,6 +48,16 @@ function continuedPacketOpusOgg(seconds = 1) {
     oggPageWithLaces(serial, 3, 0x01 | 0x04, preSkip + Math.round(seconds * 48000), [1], Buffer.from([0xf8])),
   ]);
 }
+function eoslessOpusOgg(seconds = 1, { headerOnly = false, incompleteFinalPacket = false, invalidTags = false, finalGranule = null } = {}) {
+  const preSkip = 312; const serial = 7;
+  const head = Buffer.alloc(19); head.write('OpusHead'); head[8] = 1; head[9] = 1; head.writeUInt16LE(preSkip, 10);
+  const tags = invalidTags ? Buffer.from('BadTags!') : Buffer.alloc(16); if (!invalidTags) tags.write('OpusTags');
+  const pages = [oggPage(serial, 0, 0x02, 0, [head]), oggPage(serial, 1, 0, 0, [tags])];
+  if (headerOnly) return Buffer.concat(pages);
+  if (incompleteFinalPacket) pages.push(oggPageWithLaces(serial, 2, 0, (1n << 64n) - 1n, [255], Buffer.alloc(255, 0xf8)));
+  else pages.push(oggPage(serial, 2, 0, finalGranule ?? preSkip + Math.round(seconds * 48000), [Buffer.from([0xf8])]));
+  return Buffer.concat(pages);
+}
 function png(width, height) { const chunks = []; const add = (type, data) => { const chunk = Buffer.alloc(12 + data.length); chunk.writeUInt32BE(data.length, 0); chunk.write(type, 4); data.copy(chunk, 8); chunks.push(chunk); }; const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4); ihdr[8] = 8; ihdr[9] = 2; add('IHDR', ihdr); add('IEND', Buffer.alloc(0)); return Buffer.concat([Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]), ...chunks]); }
 function jpeg(width, height) { const data = Buffer.from([0xff,0xd8,0xff,0xc0,0x00,0x0b,0x08, height >> 8, height & 255, width >> 8, width & 255,0x01,0x01,0x11,0x00,0xff,0xd9]); return data; }
 function webpVp8x(width, height) { const vp8x = Buffer.alloc(18); vp8x.write('VP8X'); vp8x.writeUInt32LE(10, 4); vp8x.writeUIntLE(width - 1, 12, 3); vp8x.writeUIntLE(height - 1, 15, 3); const vp8 = Buffer.alloc(18); vp8.write('VP8 '); vp8.writeUInt32LE(10, 4); vp8[8] = 0; vp8[11] = 0x9d; vp8[12] = 0x01; vp8[13] = 0x2a; vp8.writeUInt16LE(width, 14); vp8.writeUInt16LE(height, 16); const out = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBP'), vp8x, vp8]); out.writeUInt32LE(out.length - 8, 4); return out; }
@@ -100,6 +110,24 @@ test('classifies each rejected Ogg duration evidence stage without exposing stre
     [finalGranule, 'final_granule_invalid'],
   ];
   for (const [input, ogg_stage] of cases) assert.deepEqual(oggDurationEvidence(input), { duration: null, ogg_stage });
+});
+test('accepts only bounded complete-packet EOS-less Ogg/Opus duration evidence', () => {
+  assert.equal(oggDurationSeconds(eoslessOpusOgg(1)), 1);
+  assert.equal(oggDurationSeconds(eoslessOpusOgg(61)), 61);
+  assert.equal(oggDurationSeconds(eoslessOpusOgg(1, { headerOnly: true })), null);
+  assert.equal(oggDurationSeconds(eoslessOpusOgg(1, { incompleteFinalPacket: true })), null);
+  assert.equal(oggDurationSeconds(eoslessOpusOgg(1, { invalidTags: true })), null);
+  assert.deepEqual(oggDurationEvidence(eoslessOpusOgg(1, { finalGranule: (1n << 64n) - 1n })), { duration: null, ogg_stage: 'final_granule_invalid' });
+  assert.deepEqual(oggDurationEvidence(eoslessOpusOgg(1, { finalGranule: 0 })), { duration: null, ogg_stage: 'final_granule_invalid' });
+  const sequenceGap = eoslessOpusOgg(1); sequenceGap.writeUInt32LE(3, oggPage(7, 0, 0x02, 0, [Buffer.alloc(19)]).length + oggPage(7, 1, 0, 0, [Buffer.alloc(16)]).length + 18);
+  assert.deepEqual(oggDurationEvidence(sequenceGap), { duration: null, ogg_stage: 'sequence_invalid' });
+  assert.deepEqual(oggDurationEvidence(eoslessOpusOgg(1).subarray(0, -1)), { duration: null, ogg_stage: 'page_bounds_invalid' });
+  const decreasing = Buffer.concat([
+    eoslessOpusOgg(1).subarray(0, eoslessOpusOgg(1).length - oggPage(7, 2, 0, 48_312, [Buffer.from([0xf8])]).length),
+    oggPage(7, 2, 0, 96_312, [Buffer.from([0xf8])]),
+    oggPage(7, 3, 0, 48_312, [Buffer.from([0xf8])]),
+  ]);
+  assert.deepEqual(oggDurationEvidence(decreasing), { duration: null, ogg_stage: 'final_granule_invalid' });
 });
 test('reliably reads supported PNG, JPEG, and WebP dimensions', () => {
   assert.deepEqual(imageDimensions(png(320, 240), 'image/png'), [320, 240]);
@@ -288,6 +316,15 @@ test('bounds Twilio download before transcription and rejects a long voice note'
     assert.equal(request.maxRedirects, 0); assert.ok(request.maxContentLength > 0); assert.ok(request.maxBodyLength > 0);
   } finally { if (old === undefined) delete process.env.DIETAVITY_MEDIA_AUDIO_ENABLED; else process.env.DIETAVITY_MEDIA_AUDIO_ENABLED = old; }
 });
+test('rejects an EOS-less voice note over 60 seconds before transcription', async () => {
+  await withAudioEnabled(async () => {
+    const enricher = createMediaEnricher({ twilioKey:'key', twilioSecret:'secret', http: {
+      async get() { return { data: eoslessOpusOgg(61) }; },
+      async post() { throw new Error('must not transcribe'); },
+    }});
+    await assert.rejects(enricher.enrich({ media_path:path, content_type:'audio/ogg', provider_message_sid:sid, ordinal:0 }), error => error.code === 'audio_too_long');
+  });
+});
 test('rejects malformed Ogg duration evidence and images with unknown or excessive dimensions', async () => {
   const oldAudio = process.env.DIETAVITY_MEDIA_AUDIO_ENABLED; const oldImage = process.env.DIETAVITY_MEDIA_IMAGES_ENABLED; process.env.DIETAVITY_MEDIA_AUDIO_ENABLED = 'true'; process.env.DIETAVITY_MEDIA_IMAGES_ENABLED = 'true';
   const run = (content_type, bytes) => createMediaEnricher({ twilioKey:'key', twilioSecret:'secret', http: { async get() { return { data: bytes }; }, async post() { throw new Error('must not call OpenAI'); } } }).enrich({ media_path:path, content_type, provider_message_sid:sid, ordinal:0 });
@@ -369,6 +406,15 @@ test('surfaces Twilio authorization failures as terminal operator incidents', as
 test('valid Ogg/Opus media still reaches the transcription contract', async () => withAudioEnabled(async () => {
   const enricher = createMediaEnricher({ apiKey:'openai-test', twilioKey:'key', twilioSecret:'secret', http: { async get() { return { data: multiPageOpusOgg(1) }; }, async post(_url, form) { assert.ok(form instanceof FormData); return { data: { text: 'Comí una ensalada.' } }; } } });
   assert.deepEqual(await enricher.enrich({ media_path:path, content_type:'audio/opus', provider_message_sid:sid, ordinal:0 }), { kind: 'audio', text: 'Comí una ensalada.' });
+}));
+test('valid bounded EOS-less Ogg/Opus reaches transcription exactly once', async () => withAudioEnabled(async () => {
+  let transcriptions = 0;
+  const enricher = createMediaEnricher({ apiKey:'openai-test', twilioKey:'key', twilioSecret:'secret', http: {
+    async get() { return { data: eoslessOpusOgg(1) }; },
+    async post() { transcriptions += 1; return { data: { text: 'Comí una ensalada.' } }; },
+  }});
+  assert.deepEqual(await enricher.enrich({ media_path:path, content_type:'audio/opus', provider_message_sid:sid, ordinal:0 }), { kind: 'audio', text: 'Comí una ensalada.' });
+  assert.equal(transcriptions, 1);
 }));
 test('rejects a MIME/signature mismatch before any OpenAI request', async () => {
   const old = process.env.DIETAVITY_MEDIA_IMAGES_ENABLED; process.env.DIETAVITY_MEDIA_IMAGES_ENABLED = 'true';
