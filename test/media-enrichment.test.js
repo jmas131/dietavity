@@ -80,11 +80,12 @@ function eoslessCodecValidOgg(bytes, finalGranule = null) {
   output.writeUInt32LE(0, last.at + 22); output.writeUInt32LE(oggPageCrc(output.subarray(last.at, last.end)), last.at + 22);
   return output;
 }
-function fakeDecoderChild({ closeCode = 0, pcmBytes = 96_000, closeOnKill = true, holdOpen = false } = {}) {
+function fakeDecoderChild({ closeCode = 0, pcmBytes = 96_000, closeOnKill = true, holdOpen = false, pid = 4321 } = {}) {
   const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); child.stdin = new EventEmitter();
+  child.pid = pid; child.kills = [];
   child.stdin.write = () => true; child.stdin.end = callback => { callback?.(); if (!holdOpen) queueMicrotask(() => { if (pcmBytes) child.stdout.emit('data', Buffer.alloc(pcmBytes)); child.emit('close', closeCode); }); };
   child.stdin.destroy = () => {};
-  child.kill = () => { if (closeOnKill) queueMicrotask(() => child.emit('close', null)); return true; };
+  child.kill = signal => { child.kills.push(signal); if (closeOnKill) queueMicrotask(() => child.emit('close', null, signal)); return true; };
   return child;
 }
 function png(width, height) { const chunks = []; const add = (type, data) => { const chunk = Buffer.alloc(12 + data.length); chunk.writeUInt32BE(data.length, 0); chunk.write(type, 4); data.copy(chunk, 8); chunks.push(chunk); }; const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4); ihdr[8] = 8; ihdr[9] = 2; add('IHDR', ihdr); add('IEND', Buffer.alloc(0)); return Buffer.concat([Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]), ...chunks]); }
@@ -179,6 +180,8 @@ test('decoder timeout, malformed decode, capacity, and stdout limits have bounde
   await assert.rejects(timeout(Buffer.from('OggS')), error => error.code === 'invalid_attachment' && error.diagnostic === 'twilio_media_audio_decoder_resource_exceeded');
   const capacity = createEoslessAudioValidator({ prlimitPath: null, useGlobalSlot: false, spawnFn: () => { const error = new Error('capacity'); error.code = 'EAGAIN'; throw error; } });
   await assert.rejects(capacity(Buffer.from('OggS')), error => error.code === 'media_unavailable' && error.transient && error.diagnostic === 'twilio_media_audio_decoder_capacity');
+  const synchronousFailure = createEoslessAudioValidator({ prlimitPath: null, useGlobalSlot: false, spawnFn: () => { const error = new Error('spawn'); error.code = 'EINVAL'; throw error; } });
+  await assert.rejects(synchronousFailure(Buffer.from('OggS')), error => error.code === 'invalid_attachment' && error.diagnostic === 'twilio_media_audio_decoder_invalid');
 });
 test('production decoder uses fixed prlimit, unprivileged FFmpeg, and a scrubbed environment', async () => {
   let invocation;
@@ -194,12 +197,53 @@ test('production decoder uses fixed prlimit, unprivileged FFmpeg, and a scrubbed
     stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
   });
 });
-test('only one production EOS-less decoder can run and shutdown reaps the active child', async () => {
-  const validator = createEoslessAudioValidator({ prlimitPath: null, spawnFn: () => fakeDecoderChild({ holdOpen: true }), wallTimeoutMs: 10_000 });
+test('child error retains ownership until close, then releases the decoder slot', async () => {
+  const child = fakeDecoderChild({ holdOpen: true, closeOnKill: false }); let calls = 0;
+  const validator = createEoslessAudioValidator({ prlimitPath: null, spawnFn: () => (++calls === 1 ? child : fakeDecoderChild()), wallTimeoutMs: 10_000 });
   const active = validator(Buffer.from('OggS'));
   await assert.rejects(validator(Buffer.from('OggS')), error => error.code === 'media_unavailable' && error.transient && error.diagnostic === 'twilio_media_audio_decoder_busy');
-  terminateEoslessAudioDecoders();
+  const failure = new Error('child transport failure'); failure.code = 'EIO'; child.emit('error', failure);
+  await assert.rejects(validator(Buffer.from('OggS')), error => error.code === 'media_unavailable' && error.transient && error.diagnostic === 'twilio_media_audio_decoder_busy');
+  child.emit('close', 1);
   await assert.rejects(active, error => error.code === 'invalid_attachment' && error.diagnostic === 'twilio_media_audio_decoder_invalid');
+  assert.equal(await validator(Buffer.from('OggS')), 1);
+});
+test('PCM-limit termination wins over a subsequent stdin EPIPE and kills only once', async () => {
+  const child = fakeDecoderChild({ holdOpen: true, closeOnKill: false });
+  child.stdin.end = callback => {
+    callback?.();
+    queueMicrotask(() => {
+      child.stdout.emit('data', Buffer.alloc(5_760_001));
+      const error = new Error('EPIPE'); error.code = 'EPIPE'; child.stdin.emit('error', error);
+      child.stderr.emit('data', Buffer.alloc(8 * 1024 + 1));
+      child.emit('close', null, 'SIGTERM');
+    });
+  };
+  const validator = createEoslessAudioValidator({ prlimitPath: null, useGlobalSlot: false, spawnFn: () => child });
+  await assert.rejects(validator(Buffer.from('OggS')), error => error.code === 'audio_too_long');
+  assert.deepEqual(child.kills, ['SIGTERM']);
+});
+test('a nonresponsive child receives one SIGTERM then one SIGKILL and releases its slot on close', async () => {
+  const child = fakeDecoderChild({ holdOpen: true, closeOnKill: false });
+  child.kill = signal => {
+    child.kills.push(signal);
+    if (signal === 'SIGKILL') queueMicrotask(() => child.emit('close', null, signal));
+    return true;
+  };
+  const validator = createEoslessAudioValidator({ prlimitPath: null, spawnFn: () => child, wallTimeoutMs: 1 });
+  await assert.rejects(validator(Buffer.from('OggS')), error => error.code === 'invalid_attachment' && error.diagnostic === 'twilio_media_audio_decoder_resource_exceeded');
+  assert.deepEqual(child.kills, ['SIGTERM', 'SIGKILL']);
+});
+test('only one production EOS-less decoder can run while shutdown termination is pending', async () => {
+  const child = fakeDecoderChild({ holdOpen: true, closeOnKill: false });
+  const validator = createEoslessAudioValidator({ prlimitPath: null, spawnFn: () => child, wallTimeoutMs: 10_000 });
+  const active = validator(Buffer.from('OggS'));
+  terminateEoslessAudioDecoders();
+  terminateEoslessAudioDecoders();
+  assert.deepEqual(child.kills, ['SIGTERM']);
+  await assert.rejects(validator(Buffer.from('OggS')), error => error.code === 'media_unavailable' && error.transient && error.diagnostic === 'twilio_media_audio_decoder_busy');
+  child.emit('close', null, 'SIGTERM');
+  await assert.rejects(active, error => error.code === 'invalid_attachment' && error.diagnostic === 'twilio_media_audio_decoder_resource_exceeded');
 });
 test('reliably reads supported PNG, JPEG, and WebP dimensions', () => {
   assert.deepEqual(imageDimensions(png(320, 240), 'image/png'), [320, 240]);
