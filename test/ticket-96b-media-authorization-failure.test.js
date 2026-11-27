@@ -150,6 +150,9 @@ test('audio attachment validation exposes only the fixed failing-stage diagnosti
     'twilio_media_audio_size_limit_exceeded',
     'twilio_media_audio_signature_mismatch',
     'twilio_media_audio_ogg_invalid',
+    'twilio_media_audio_decoder_invalid',
+    'twilio_media_audio_decoder_resource_exceeded',
+    'twilio_media_audio_decoder_unavailable',
   ];
   for (const diagnostic of diagnostics) {
     const handler = app.createMediaEnrichmentHandler({

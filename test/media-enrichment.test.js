@@ -1,9 +1,12 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { spawnSync } = require('node:child_process');
+const { EventEmitter } = require('node:events');
 const https = require('node:https');
 const net = require('node:net');
-const { descriptor, magic, detectedType, matchesDeclaredType, imageDimensions, oggDurationSeconds, oggDurationEvidence, createMediaEnricher, MediaEnrichmentError, openAiFailure, publicAddress, createTwilioCdnLookup } = require('../lib/media-enrichment');
+const { descriptor, magic, detectedType, matchesDeclaredType, imageDimensions, oggDurationSeconds, oggDurationEvidence, oggPageCrc, validateEoslessOggOpus, createMediaEnricher, createEoslessAudioValidator, terminateEoslessAudioDecoders, MediaEnrichmentError, openAiFailure, publicAddress, createTwilioCdnLookup } = require('../lib/media-enrichment');
 const sid = 'SM' + 'a'.repeat(32); const account = 'AC' + 'b'.repeat(32); const mediaSid = 'ME' + 'c'.repeat(32); const path = `/2010-04-01/Accounts/${account}/Messages/${sid}/Media/${mediaSid}`;
 function opusOgg(seconds = 1, { eos = true, opusHead = true } = {}) {
   const head = Buffer.alloc(19); head.write(opusHead ? 'OpusHead' : 'BadHead!'); head[8] = 1; head[9] = 1; head.writeUInt16LE(312, 10);
@@ -17,13 +20,13 @@ function oggPage(serial, sequence, flags, granule, packets) {
     laces.push(remaining); payload.push(packet);
   }
   const page = Buffer.alloc(27 + laces.length + payload.reduce((sum, packet) => sum + packet.length, 0));
-  page.write('OggS'); page[4] = 0; page[5] = flags; page.writeBigUInt64LE(BigInt(granule), 6); page.writeUInt32LE(serial, 14); page.writeUInt32LE(sequence, 18); page[26] = laces.length; Buffer.from(laces).copy(page, 27); Buffer.concat(payload).copy(page, 27 + laces.length); return page;
+  page.write('OggS'); page[4] = 0; page[5] = flags; page.writeBigUInt64LE(BigInt(granule), 6); page.writeUInt32LE(serial, 14); page.writeUInt32LE(sequence, 18); page[26] = laces.length; Buffer.from(laces).copy(page, 27); Buffer.concat(payload).copy(page, 27 + laces.length); page.writeUInt32LE(oggPageCrc(page), 22); return page;
 }
 function oggPageWithLaces(serial, sequence, flags, granule, laces, payload) {
   const page = Buffer.alloc(27 + laces.length + payload.length);
   page.write('OggS'); page[4] = 0; page[5] = flags; page.writeBigUInt64LE(BigInt(granule), 6);
   page.writeUInt32LE(serial, 14); page.writeUInt32LE(sequence, 18); page[26] = laces.length;
-  Buffer.from(laces).copy(page, 27); payload.copy(page, 27 + laces.length); return page;
+  Buffer.from(laces).copy(page, 27); payload.copy(page, 27 + laces.length); page.writeUInt32LE(oggPageCrc(page), 22); return page;
 }
 function multiPageOpusOgg(seconds = 1) {
   const preSkip = 312; const serial = 7;
@@ -57,6 +60,32 @@ function eoslessOpusOgg(seconds = 1, { headerOnly = false, incompleteFinalPacket
   if (incompleteFinalPacket) pages.push(oggPageWithLaces(serial, 2, 0, (1n << 64n) - 1n, [255], Buffer.alloc(255, 0xf8)));
   else pages.push(oggPage(serial, 2, 0, finalGranule ?? preSkip + Math.round(seconds * 48000), [Buffer.from([0xf8])]));
   return Buffer.concat(pages);
+}
+const localFfmpeg = fs.existsSync('/opt/homebrew/bin/ffmpeg') ? '/opt/homebrew/bin/ffmpeg' : null;
+function codecValidOpus(seconds) {
+  const result = spawnSync(localFfmpeg, ['-nostdin', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', String(seconds), '-c:a', 'libopus', '-f', 'ogg', 'pipe:1'], { encoding: null, maxBuffer: 2 * 1024 * 1024 });
+  assert.equal(result.status, 0, result.stderr?.toString()); return result.stdout;
+}
+function eoslessCodecValidOgg(bytes, finalGranule = null) {
+  const output = Buffer.from(bytes); let at = 0; let last = null;
+  while (at + 27 <= output.length) {
+    const segments = output[at + 26]; let payloadLength = 0;
+    for (let index = at + 27; index < at + 27 + segments; index += 1) payloadLength += output[index];
+    const end = at + 27 + segments + payloadLength; if (end > output.length) throw new Error('fixture page bounds');
+    last = { at, end }; at = end;
+  }
+  if (!last || at !== output.length) throw new Error('fixture pages invalid');
+  output[last.at + 5] &= ~0x04;
+  if (finalGranule !== null) output.writeBigUInt64LE(BigInt(finalGranule), last.at + 6);
+  output.writeUInt32LE(0, last.at + 22); output.writeUInt32LE(oggPageCrc(output.subarray(last.at, last.end)), last.at + 22);
+  return output;
+}
+function fakeDecoderChild({ closeCode = 0, pcmBytes = 96_000, closeOnKill = true, holdOpen = false } = {}) {
+  const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); child.stdin = new EventEmitter();
+  child.stdin.write = () => true; child.stdin.end = callback => { callback?.(); if (!holdOpen) queueMicrotask(() => { if (pcmBytes) child.stdout.emit('data', Buffer.alloc(pcmBytes)); child.emit('close', closeCode); }); };
+  child.stdin.destroy = () => {};
+  child.kill = () => { if (closeOnKill) queueMicrotask(() => child.emit('close', null)); return true; };
+  return child;
 }
 function png(width, height) { const chunks = []; const add = (type, data) => { const chunk = Buffer.alloc(12 + data.length); chunk.writeUInt32BE(data.length, 0); chunk.write(type, 4); data.copy(chunk, 8); chunks.push(chunk); }; const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4); ihdr[8] = 8; ihdr[9] = 2; add('IHDR', ihdr); add('IEND', Buffer.alloc(0)); return Buffer.concat([Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]), ...chunks]); }
 function jpeg(width, height) { const data = Buffer.from([0xff,0xd8,0xff,0xc0,0x00,0x0b,0x08, height >> 8, height & 255, width >> 8, width & 255,0x01,0x01,0x11,0x00,0xff,0xd9]); return data; }
@@ -111,23 +140,66 @@ test('classifies each rejected Ogg duration evidence stage without exposing stre
   ];
   for (const [input, ogg_stage] of cases) assert.deepEqual(oggDurationEvidence(input), { duration: null, ogg_stage });
 });
-test('accepts only bounded complete-packet EOS-less Ogg/Opus duration evidence', () => {
-  assert.equal(oggDurationSeconds(eoslessOpusOgg(1)), 1);
-  assert.equal(oggDurationSeconds(eoslessOpusOgg(61)), 61);
-  assert.equal(oggDurationSeconds(eoslessOpusOgg(1, { headerOnly: true })), null);
-  assert.equal(oggDurationSeconds(eoslessOpusOgg(1, { incompleteFinalPacket: true })), null);
-  assert.equal(oggDurationSeconds(eoslessOpusOgg(1, { invalidTags: true })), null);
-  assert.deepEqual(oggDurationEvidence(eoslessOpusOgg(1, { finalGranule: (1n << 64n) - 1n })), { duration: null, ogg_stage: 'final_granule_invalid' });
-  assert.deepEqual(oggDurationEvidence(eoslessOpusOgg(1, { finalGranule: 0 })), { duration: null, ogg_stage: 'final_granule_invalid' });
+test('validates EOS-less Ogg container framing without using granules as duration evidence', () => {
+  assert.equal(oggDurationSeconds(eoslessOpusOgg(1)), null);
+  assert.equal(validateEoslessOggOpus(eoslessOpusOgg(1)), true);
+  assert.equal(validateEoslessOggOpus(eoslessOpusOgg(1, { headerOnly: true })), false);
+  assert.equal(validateEoslessOggOpus(eoslessOpusOgg(1, { incompleteFinalPacket: true })), false);
+  assert.equal(validateEoslessOggOpus(eoslessOpusOgg(1, { invalidTags: true })), false);
+  const badCrc = Buffer.from(eoslessOpusOgg(1)); badCrc[30] ^= 1;
+  assert.equal(validateEoslessOggOpus(badCrc), false);
+  const badContinuation = Buffer.from(eoslessOpusOgg(1)); const secondPage = oggPage(7, 0, 0x02, 0, [Buffer.alloc(19)]).length;
+  badContinuation[secondPage + 5] |= 0x01; badContinuation.writeUInt32LE(0, secondPage + 22); badContinuation.writeUInt32LE(oggPageCrc(badContinuation.subarray(secondPage, secondPage + oggPage(7, 1, 0, 0, [Buffer.alloc(16)]).length)), secondPage + 22);
+  assert.equal(validateEoslessOggOpus(badContinuation), false);
+  const unknownFlag = Buffer.from(eoslessOpusOgg(1)); unknownFlag[5] |= 0x08; unknownFlag.writeUInt32LE(0, 22); unknownFlag.writeUInt32LE(oggPageCrc(unknownFlag.subarray(0, oggPage(7, 0, 0x02, 0, [Buffer.alloc(19)]).length)), 22);
+  assert.equal(validateEoslessOggOpus(unknownFlag), false);
   const sequenceGap = eoslessOpusOgg(1); sequenceGap.writeUInt32LE(3, oggPage(7, 0, 0x02, 0, [Buffer.alloc(19)]).length + oggPage(7, 1, 0, 0, [Buffer.alloc(16)]).length + 18);
-  assert.deepEqual(oggDurationEvidence(sequenceGap), { duration: null, ogg_stage: 'sequence_invalid' });
-  assert.deepEqual(oggDurationEvidence(eoslessOpusOgg(1).subarray(0, -1)), { duration: null, ogg_stage: 'page_bounds_invalid' });
-  const decreasing = Buffer.concat([
-    eoslessOpusOgg(1).subarray(0, eoslessOpusOgg(1).length - oggPage(7, 2, 0, 48_312, [Buffer.from([0xf8])]).length),
-    oggPage(7, 2, 0, 96_312, [Buffer.from([0xf8])]),
-    oggPage(7, 3, 0, 48_312, [Buffer.from([0xf8])]),
-  ]);
-  assert.deepEqual(oggDurationEvidence(decreasing), { duration: null, ogg_stage: 'final_granule_invalid' });
+  assert.equal(validateEoslessOggOpus(sequenceGap), false);
+  assert.equal(validateEoslessOggOpus(eoslessOpusOgg(1).subarray(0, -1)), false);
+});
+test('FFmpeg counts codec-valid EOS-less PCM rather than a forged final granule', { skip: !localFfmpeg }, async () => {
+  const validator = createEoslessAudioValidator({ prlimitPath: null, ffmpegPath: localFfmpeg, uid: process.getuid(), gid: process.getgid(), useGlobalSlot: false });
+  const under = eoslessCodecValidOgg(codecValidOpus(1));
+  assert.equal(validateEoslessOggOpus(under), true);
+  assert.ok(await validator(under) > 0);
+  const overWithForgedGranule = eoslessCodecValidOgg(codecValidOpus(61), 48_312);
+  assert.equal(validateEoslessOggOpus(overWithForgedGranule), true);
+  await assert.rejects(validator(overWithForgedGranule), error => error.code === 'audio_too_long');
+});
+test('decoder binary absence is a bounded permanent failure', async () => {
+  const validator = createEoslessAudioValidator({ prlimitPath: null, ffmpegPath: '/definitely/not/ffmpeg', uid: process.getuid(), gid: process.getgid(), useGlobalSlot: false });
+  await assert.rejects(validator(Buffer.from('OggS')), error => error.code === 'invalid_attachment' && error.diagnostic === 'twilio_media_audio_decoder_unavailable');
+});
+test('decoder timeout, malformed decode, capacity, and stdout limits have bounded classifications', async () => {
+  const invalid = createEoslessAudioValidator({ prlimitPath: null, useGlobalSlot: false, spawnFn: () => fakeDecoderChild({ closeCode: 1, pcmBytes: 0 }) });
+  await assert.rejects(invalid(Buffer.from('OggS')), error => error.code === 'invalid_attachment' && error.diagnostic === 'twilio_media_audio_decoder_invalid');
+  const tooLong = createEoslessAudioValidator({ prlimitPath: null, useGlobalSlot: false, spawnFn: () => fakeDecoderChild({ pcmBytes: 5_760_001 }) });
+  await assert.rejects(tooLong(Buffer.from('OggS')), error => error.code === 'audio_too_long');
+  const timeout = createEoslessAudioValidator({ prlimitPath: null, useGlobalSlot: false, wallTimeoutMs: 1, spawnFn: () => fakeDecoderChild({ pcmBytes: 0, holdOpen: true }) });
+  await assert.rejects(timeout(Buffer.from('OggS')), error => error.code === 'invalid_attachment' && error.diagnostic === 'twilio_media_audio_decoder_resource_exceeded');
+  const capacity = createEoslessAudioValidator({ prlimitPath: null, useGlobalSlot: false, spawnFn: () => { const error = new Error('capacity'); error.code = 'EAGAIN'; throw error; } });
+  await assert.rejects(capacity(Buffer.from('OggS')), error => error.code === 'media_unavailable' && error.transient && error.diagnostic === 'twilio_media_audio_decoder_capacity');
+});
+test('production decoder uses fixed prlimit, unprivileged FFmpeg, and a scrubbed environment', async () => {
+  let invocation;
+  const validator = createEoslessAudioValidator({ spawnFn: (command, args, options) => {
+    invocation = { command, args, options }; return fakeDecoderChild();
+  }, useGlobalSlot: false });
+  assert.equal(await validator(Buffer.from('OggS')), 1);
+  assert.equal(invocation.command, '/usr/bin/prlimit');
+  assert.deepEqual(invocation.args.slice(0, 5), ['--as=402653184:402653184', '--cpu=8:10', '--', '/usr/bin/ffmpeg', '-nostdin']);
+  assert.deepEqual(invocation.options, {
+    shell: false, uid: 65534, gid: 65534,
+    env: { PATH: '/usr/bin:/bin', LANG: 'C', LC_ALL: 'C', HOME: '/nonexistent' },
+    stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
+  });
+});
+test('only one production EOS-less decoder can run and shutdown reaps the active child', async () => {
+  const validator = createEoslessAudioValidator({ prlimitPath: null, spawnFn: () => fakeDecoderChild({ holdOpen: true }), wallTimeoutMs: 10_000 });
+  const active = validator(Buffer.from('OggS'));
+  await assert.rejects(validator(Buffer.from('OggS')), error => error.code === 'media_unavailable' && error.transient && error.diagnostic === 'twilio_media_audio_decoder_busy');
+  terminateEoslessAudioDecoders();
+  await assert.rejects(active, error => error.code === 'invalid_attachment' && error.diagnostic === 'twilio_media_audio_decoder_invalid');
 });
 test('reliably reads supported PNG, JPEG, and WebP dimensions', () => {
   assert.deepEqual(imageDimensions(png(320, 240), 'image/png'), [320, 240]);
@@ -318,7 +390,7 @@ test('bounds Twilio download before transcription and rejects a long voice note'
 });
 test('rejects an EOS-less voice note over 60 seconds before transcription', async () => {
   await withAudioEnabled(async () => {
-    const enricher = createMediaEnricher({ twilioKey:'key', twilioSecret:'secret', http: {
+    const enricher = createMediaEnricher({ twilioKey:'key', twilioSecret:'secret', audioValidator: async () => 61, http: {
       async get() { return { data: eoslessOpusOgg(61) }; },
       async post() { throw new Error('must not transcribe'); },
     }});
@@ -409,7 +481,7 @@ test('valid Ogg/Opus media still reaches the transcription contract', async () =
 }));
 test('valid bounded EOS-less Ogg/Opus reaches transcription exactly once', async () => withAudioEnabled(async () => {
   let transcriptions = 0;
-  const enricher = createMediaEnricher({ apiKey:'openai-test', twilioKey:'key', twilioSecret:'secret', http: {
+  const enricher = createMediaEnricher({ apiKey:'openai-test', twilioKey:'key', twilioSecret:'secret', audioValidator: async () => 1, http: {
     async get() { return { data: eoslessOpusOgg(1) }; },
     async post() { transcriptions += 1; return { data: { text: 'Comí una ensalada.' } }; },
   }});

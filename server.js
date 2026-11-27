@@ -19,7 +19,7 @@ const { createConversationEngineHandler, secretMatches } = require('./lib/conver
 const { createConversationEngineV4 } = require('./lib/conversation-engine-v4/service');
 const { createPrimaryConversationLlmClient } = require('./lib/conversation-engine-v4/llm-client');
 const { createConversationEngineV4Handler } = require('./lib/conversation-engine-v4/internal-route');
-const { createMediaEnricher, MediaEnrichmentError, mediaTestAllowlist, mediaEnrichmentRequest, safeRedirectDestinationDiagnostic, safeRedirectStatusDiagnostic, safeCdnTransportClass, safeAudioAttachmentDiagnostic, safeOggRejectionStage } = require('./lib/media-enrichment');
+const { createMediaEnricher, terminateEoslessAudioDecoders, MediaEnrichmentError, mediaTestAllowlist, mediaEnrichmentRequest, safeRedirectDestinationDiagnostic, safeRedirectStatusDiagnostic, safeCdnTransportClass, safeAudioAttachmentDiagnostic, safeOggRejectionStage } = require('./lib/media-enrichment');
 
 const app = express();
 
@@ -2530,9 +2530,20 @@ app.use((error, req, res, next) => {
 if (require.main === module) {
   try {
     const listener = parseListenerConfig();
-    app.listen(listener.port, listener.host, () => {
+    const server = app.listen(listener.port, listener.host, () => {
       console.log(`Dietavity listening on ${listener.host}:${listener.port}`);
     });
+    let shuttingDown = false;
+    const shutdown = () => {
+      if (shuttingDown) return;
+      shuttingDown = true;
+      terminateEoslessAudioDecoders();
+      server.close(() => process.exit(0));
+      const forceExit = setTimeout(() => process.exit(0), 1_000);
+      forceExit.unref();
+    };
+    process.once('SIGTERM', shutdown);
+    process.once('SIGINT', shutdown);
   } catch {
     // Do not print supplied configuration values. A malformed listener must
     // stop rather than falling back to an accidental wildcard bind.
