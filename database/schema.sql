@@ -8680,7 +8680,7 @@ CREATE TABLE public.product_fact_authority_sets (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT product_fact_authority_sets_pkey PRIMARY KEY (authority_set_id),
     CONSTRAINT product_fact_authority_sets_scope_typed CHECK (((scope = '{"scope_type":"provider"}'::jsonb) OR ((jsonb_typeof(scope) = 'object'::text) AND (scope ?& ARRAY['scope_type'::text, 'offer_version'::text]) AND ((scope ->> 'scope_type'::text) = 'offer_version'::text) AND (jsonb_typeof((scope -> 'offer_version'::text)) = 'string'::text) AND (((scope - 'scope_type'::text) - 'offer_version'::text) = '{}'::jsonb)))),
-    CONSTRAINT product_fact_authority_sets_status CHECK ((status = ANY (ARRAY['draft'::text, 'reviewed_active'::text, 'retired'::text))),
+    CONSTRAINT product_fact_authority_sets_status CHECK ((status = ANY (ARRAY['draft'::text, 'reviewed_active'::text, 'retired'::text]))),
     CONSTRAINT product_fact_authority_sets_version CHECK ((authority_version <> ''::text))
 );
 ALTER TABLE ONLY public.product_fact_authority_sets FORCE ROW LEVEL SECURITY;
@@ -8695,8 +8695,8 @@ CREATE TABLE public.product_fact_authority_records (
     CONSTRAINT product_fact_authority_records_pkey PRIMARY KEY (fact_id),
     CONSTRAINT product_fact_authority_record_unique_key UNIQUE (authority_set_id, fact_key),
     CONSTRAINT product_fact_authority_record_key CHECK ((fact_key ~ '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$'::text)),
-    CONSTRAINT product_fact_authority_record_state CHECK ((state = ANY (ARRAY['known_true'::text, 'known_false'::text, 'unknown'::text, 'not_applicable'::text))),
-    CONSTRAINT product_fact_authority_record_value_type CHECK ((value_type = ANY (ARRAY['boolean'::text, 'integer'::text, 'money'::text, 'enum'::text, 'enum_set'::text, 'object'::text, 'text'::text))),
+    CONSTRAINT product_fact_authority_record_state CHECK ((state = ANY (ARRAY['known_true'::text, 'known_false'::text, 'unknown'::text, 'not_applicable'::text]))),
+    CONSTRAINT product_fact_authority_record_value_type CHECK ((value_type = ANY (ARRAY['boolean'::text, 'integer'::text, 'money'::text, 'enum'::text, 'enum_set'::text, 'object'::text, 'text'::text]))),
     CONSTRAINT product_fact_authority_record_unknown_value CHECK ((state <> ALL (ARRAY['unknown'::text, 'not_applicable'::text])) OR (value IS NULL)),
     CONSTRAINT product_fact_authority_record_known_value CHECK ((state <> ALL (ARRAY['known_true'::text, 'known_false'::text])) OR ((value IS NOT NULL) AND public.product_fact_authority_value_is_valid(value_type, value))),
     CONSTRAINT product_fact_authority_records_authority_set_id_fkey FOREIGN KEY (authority_set_id) REFERENCES public.product_fact_authority_sets(authority_set_id) ON DELETE RESTRICT
@@ -8715,7 +8715,7 @@ CREATE TABLE public.reviewed_nutrition_knowledge_sets (
     CONSTRAINT reviewed_nutrition_knowledge_sets_pkey PRIMARY KEY (knowledge_set_id),
     CONSTRAINT reviewed_nutrition_knowledge_sets_version CHECK ((knowledge_version <> ''::text)),
     CONSTRAINT reviewed_nutrition_knowledge_sets_locale CHECK ((locale ~ '^[a-z]{2}-[A-Z]{2}$'::text)),
-    CONSTRAINT reviewed_nutrition_knowledge_sets_status CHECK ((status = ANY (ARRAY['draft'::text, 'reviewed_active'::text, 'retired'::text)))
+    CONSTRAINT reviewed_nutrition_knowledge_sets_status CHECK ((status = ANY (ARRAY['draft'::text, 'reviewed_active'::text, 'retired'::text])))
 );
 ALTER TABLE ONLY public.reviewed_nutrition_knowledge_sets FORCE ROW LEVEL SECURITY;
 CREATE UNIQUE INDEX reviewed_nutrition_knowledge_one_active_locale ON public.reviewed_nutrition_knowledge_sets USING btree (locale) WHERE (status = 'reviewed_active'::text);
@@ -8731,7 +8731,7 @@ CREATE TABLE public.reviewed_nutrition_knowledge_records (
     CONSTRAINT reviewed_nutrition_knowledge_records_pkey PRIMARY KEY (knowledge_id, knowledge_set_id),
     CONSTRAINT reviewed_nutrition_knowledge_id CHECK ((knowledge_id ~ '^[a-z][a-z0-9-]*$'::text)),
     CONSTRAINT reviewed_nutrition_knowledge_domain CHECK ((knowledge_domain = 'nutrition_practical'::text)),
-    CONSTRAINT reviewed_nutrition_knowledge_topic CHECK ((topic = ANY (ARRAY['food_storage'::text, 'meal_preparation'::text))),
+    CONSTRAINT reviewed_nutrition_knowledge_topic CHECK ((topic = ANY (ARRAY['food_storage'::text, 'meal_preparation'::text]))),
     CONSTRAINT reviewed_nutrition_knowledge_content CHECK ((content <> ''::text)),
     CONSTRAINT reviewed_nutrition_knowledge_records_set_fkey FOREIGN KEY (knowledge_set_id) REFERENCES public.reviewed_nutrition_knowledge_sets(knowledge_set_id) ON DELETE RESTRICT
 );
@@ -8882,7 +8882,7 @@ GRANT EXECUTE ON FUNCTION public.reserve_conversation_v4_reply_with_memory(jsonb
 COMMENT ON TABLE public.conversation_durable_memory IS 'V4 explicit durable customer allergy, dietary-restriction, and preference memory. It never stores situational food context.';
 COMMENT ON TABLE public.conversation_durable_memory_updates IS 'Idempotent source-inbound provenance for V4 durable memory updates.';
 
-+CREATE FUNCTION public.claim_v4_outbound_reconciliation(p jsonb)
+CREATE FUNCTION public.claim_v4_outbound_reconciliation(p jsonb)
 RETURNS TABLE (reconciliation_state text, outbound_id uuid, session_id text, body text, idempotency_key text, redispatch_token text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE
@@ -9179,7 +9179,7 @@ $$;
 -- PostgreSQL database dump complete
 --
 
-+-- Ticket 98: staff-gated, identity-scoped, non-commercial follow-ups.
+-- Ticket 98: staff-gated, identity-scoped, non-commercial follow-ups.
 ALTER TABLE public.messages DROP CONSTRAINT IF EXISTS messages_message_kind_check;
 ALTER TABLE public.messages ADD CONSTRAINT messages_message_kind_check CHECK (message_kind IS NULL OR message_kind IN (
   'user','sales_ai','sales_deterministic','checkout','paid_ai','paid_deterministic','fallback','customer_error','setup_link','welcome','reminder_confirmation','reminder_scheduled','media_clarification','legacy_cancellation','portal_recovery','identity_verification','proactive_followup'
