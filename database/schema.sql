@@ -9121,25 +9121,11 @@ REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM twilio_ledger_auditor;
 -- Ticket 96B: atomically retains a bounded derived observation for a claimed
 -- canonical inbound message. Raw media is intentionally never database data.
 CREATE OR REPLACE FUNCTION public.persist_media_enrichment(p jsonb)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE result jsonb;
 BEGIN
   IF jsonb_typeof(p) <> 'object'
-    OR p->>'inbound_message_id' !~ '^[0-9a-fA-F-]{36}
-DO $$
-BEGIN
-  IF pg_has_role('postgres', 'twilio_ledger_audit_view_owner', 'SET')
-     OR has_schema_privilege('twilio_ledger_audit_view_owner', 'twilio_audit', 'CREATE') THEN
-    RAISE EXCEPTION 'TICKET_90D_TEMPORARY_OWNERSHIP_PRIVILEGE_RETAINED';
-  END IF;
-END
-$$;
-
--- PostgreSQL database dump complete
---
-
-\unrestrict ppu74BOdonNyZyvQ1U6cB7AsrlN63zjij6QTTwrXCdDQSPmjOr4fqSPvDrywIwa
-
+    OR p->>'inbound_message_id' !~ '^[0-9a-fA-F-]{36}$'
     OR length(COALESCE(p->>'processing_owner','')) > 160
     OR jsonb_typeof(p->'enrichment') <> 'object'
     OR p->'enrichment' ?| ARRAY['url','base64','bytes']
@@ -9165,21 +9151,7 @@ $$;
     AND jsonb_array_length(COALESCE(m.metadata->'attachments','[]'::jsonb)) = 1
     AND (
       (
-        (m.metadata->'attachments'->0->>'account_sid') ~ '^AC[0-9a-fA-F]{32}
-DO $$
-BEGIN
-  IF pg_has_role('postgres', 'twilio_ledger_audit_view_owner', 'SET')
-     OR has_schema_privilege('twilio_ledger_audit_view_owner', 'twilio_audit', 'CREATE') THEN
-    RAISE EXCEPTION 'TICKET_90D_TEMPORARY_OWNERSHIP_PRIVILEGE_RETAINED';
-  END IF;
-END
-$$;
-
--- PostgreSQL database dump complete
---
-
-\unrestrict ppu74BOdonNyZyvQ1U6cB7AsrlN63zjij6QTTwrXCdDQSPmjOr4fqSPvDrywIwa
-
+        (m.metadata->'attachments'->0->>'account_sid') ~ '^AC[0-9a-fA-F]{32}$'
         AND m.metadata->'attachments'->0->>'provider_message_sid' = m.provider_message_sid
         AND m.metadata->'attachments'->0->>'ordinal' = '0'
       )
@@ -9191,7 +9163,7 @@ $$;
   IF NOT FOUND THEN RAISE EXCEPTION 'TICKET_96B_ENRICHMENT_STALE_OR_CONFLICT'; END IF;
   SELECT metadata->'media_enrichment' INTO result FROM public.messages WHERE id = NULLIF(p->>'inbound_message_id','')::uuid;
   RETURN result;
-END $;
+END $$;
 
 REVOKE ALL ON FUNCTION public.persist_media_enrichment(jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.persist_media_enrichment(jsonb) TO service_role;
