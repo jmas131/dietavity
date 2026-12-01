@@ -1,0 +1,461 @@
+{
+  "name": "Dietavity WhatsApp Proactive Follow-up (Ticket 98)",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Mexico_City",
+    "errorWorkflow": "sa10JQEAbxNYvCGG",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "nodes": [
+    {
+      "name": "Every 15 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        240
+      ],
+      "id": "98000000-0000-4000-8000-000000000001",
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Claim Eligible Proactive Follow-ups",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        240,
+        240
+      ],
+      "id": "98000000-0000-4000-8000-000000000002",
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM public.claim_whatsapp_proactive_followups($1::jsonb);",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ owner: $execution.id, staff_only: true, staff_identities: String($env.PROACTIVE_FOLLOWUP_STAFF_IDENTITIES || '').split(',').map(value => value.trim()).filter(Boolean) }) }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "gXJ1myheSM6x1XB8",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "name": "Expand Claimed Follow-ups",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        240
+      ],
+      "id": "98000000-0000-4000-8000-000000000003",
+      "parameters": {
+        "jsCode": "return $input.all().map(item => ({ json: item.json }));"
+      }
+    },
+    {
+      "name": "Get Proactive Canonical Context",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        680,
+        240
+      ],
+      "id": "98000000-0000-4000-8000-000000000004",
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT f.id, f.whatsapp_identity, COALESCE(jsonb_agg(jsonb_build_object('role', CASE WHEN m.direction='inbound' THEN 'customer' ELSE 'assistant' END, 'text', m.body) ORDER BY m.\"timestamp\",m.id) FILTER (WHERE m.id IS NOT NULL),'[]'::jsonb) AS canonical_history FROM public.whatsapp_proactive_followups f LEFT JOIN LATERAL (SELECT direction,body,\"timestamp\",id FROM public.messages WHERE session_id=f.whatsapp_identity AND body IS NOT NULL AND (direction='inbound' OR (direction='outbound' AND delivery_status IN ('accepted','sent','delivered'))) ORDER BY \"timestamp\" DESC,id DESC LIMIT 8) m ON true WHERE f.id=$1::uuid GROUP BY f.id,f.whatsapp_identity;",
+        "options": {
+          "queryReplacement": "={{ [ $json.id ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "gXJ1myheSM6x1XB8",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "name": "Build Follow-up Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        240
+      ],
+      "id": "98000000-0000-4000-8000-000000000005",
+      "parameters": {
+        "jsCode": "const value=$input.first().json; const history=typeof value.canonical_history==='string'?JSON.parse(value.canonical_history):value.canonical_history; if(!value.id||!Array.isArray(history)) throw new Error('PROACTIVE_CONTEXT_INVALID'); return [{json:{followup_id:value.id,history}}];"
+      }
+    },
+    {
+      "name": "Generate Proactive Follow-up",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        1080,
+        240
+      ],
+      "id": "98000000-0000-4000-8000-000000000006",
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-5-mini",
+          "mode": "list",
+          "cachedResultName": "GPT-5-MINI"
+        },
+        "responses": {
+          "values": [
+            {
+              "role": "system",
+              "content": "Return only JSON: {\"result\":\"SKIP\"} or {\"result\":\"SEND\",\"body\":\"...\"}. Mexican Spanish, max 600 characters, grounded in history, at most one question. Never promote payment, price, offers, checkout, links, trials, or medical advice. If uncertain, return SKIP."
+            },
+            {
+              "role": "user",
+              "content": "={{ JSON.stringify({ history: $json.history }) }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "zdfamkE449xSCuUF",
+          "name": "Nutritionist Assistant"
+        }
+      }
+    },
+    {
+      "name": "Validate Proactive Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1280,
+        240
+      ],
+      "id": "98000000-0000-4000-8000-000000000007",
+      "parameters": {
+        "jsCode": "const raw=$input.first().json; const value=typeof raw.output==='string'?JSON.parse(raw.output):raw.output||raw; const followup_id=$('Build Follow-up Context').item.json.followup_id; if(!value||!['SEND','SKIP'].includes(value.result)) throw new Error('PROACTIVE_RESULT_INVALID'); if(value.result==='SKIP') return [{json:{followup_id,result:'SKIP'}}]; const body=String(value.body||'').trim(); if(!body||body.length>600||/(https?:\\/\\/|\\m(pago|pagar|precio|descuento|oferta|checkout)\\M)/i.test(body)) throw new Error('PROACTIVE_RESULT_INVALID'); return [{json:{followup_id,result:'SEND',body}}];"
+      }
+    },
+    {
+      "name": "Route Proactive Result",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1450,
+        240
+      ],
+      "id": "98000000-0000-4000-8000-000000000008",
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.result }}",
+              "rightValue": "SEND",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "name": "Finalize Proactive Skip",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1640,
+        400
+      ],
+      "id": "98000000-0000-4000-8000-000000000009",
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM public.finalize_whatsapp_proactive_followup($1::jsonb);",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify($json) }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "gXJ1myheSM6x1XB8",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "name": "Reserve Proactive Outbound",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1640,
+        160
+      ],
+      "id": "98000000-0000-4000-8000-000000000011",
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM public.finalize_whatsapp_proactive_followup($1::jsonb);",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify($json) }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "gXJ1myheSM6x1XB8",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "name": "Begin Proactive Dispatch",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1840,
+        160
+      ],
+      "id": "98000000-0000-4000-8000-000000000012",
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM public.begin_whatsapp_proactive_dispatch($1::uuid);",
+        "options": {
+          "queryReplacement": "={{ [ $('Validate Proactive Result').item.json.followup_id ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "gXJ1myheSM6x1XB8",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "from": "+18158698400",
+        "to": "={{ $json.session_id }}",
+        "toWhatsapp": true,
+        "message": "={{ $json.body }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "position": [
+        1840,
+        160
+      ],
+      "id": "98000000-0000-4000-8000-000000000010",
+      "name": "Dispatch Reserved Proactive Follow-up",
+      "retryOnFail": false,
+      "credentials": {
+        "twilioApi": {
+          "id": "mN6kQMStmYEFJKe1",
+          "name": "Twilio account"
+        }
+      },
+      "continueOnFail": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Persist Proactive Delivery",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2050,
+        160
+      ],
+      "id": "98000000-0000-4000-8000-000000000013",
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM public.record_whatsapp_proactive_delivery($1::jsonb);",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ idempotency_key: $('Begin Proactive Dispatch').item.json.idempotency_key, provider_message_sid: $json.sid || $json.messageSid || '', provider_status: $json.status || '', status_code: $json.statusCode || '', error_code: $json.code || '' }) }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "gXJ1myheSM6x1XB8",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "name": "Assert Proactive Accepted",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2260,
+        160
+      ],
+      "id": "98000000-0000-4000-8000-000000000014",
+      "parameters": {
+        "jsCode": "const row=$input.first().json;if(row.delivery_status!=='accepted')throw new Error('TICKET_98_TWILIO_RECONCILIATION_REQUIRED');return $input.all();"
+      }
+    }
+  ],
+  "connections": {
+    "Every 15 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Claim Eligible Proactive Follow-ups",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Eligible Proactive Follow-ups": {
+      "main": [
+        [
+          {
+            "node": "Expand Claimed Follow-ups",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expand Claimed Follow-ups": {
+      "main": [
+        [
+          {
+            "node": "Get Proactive Canonical Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Proactive Canonical Context": {
+      "main": [
+        [
+          {
+            "node": "Build Follow-up Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Follow-up Context": {
+      "main": [
+        [
+          {
+            "node": "Generate Proactive Follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Proactive Follow-up": {
+      "main": [
+        [
+          {
+            "node": "Validate Proactive Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Proactive Result": {
+      "main": [
+        [
+          {
+            "node": "Route Proactive Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reserve Proactive Outbound": {
+      "main": [
+        [
+          {
+            "node": "Begin Proactive Dispatch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Begin Proactive Dispatch": {
+      "main": [
+        [
+          {
+            "node": "Dispatch Reserved Proactive Follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dispatch Reserved Proactive Follow-up": {
+      "main": [
+        [
+          {
+            "node": "Persist Proactive Delivery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Persist Proactive Delivery": {
+      "main": [
+        [
+          {
+            "node": "Assert Proactive Accepted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Proactive Result": {
+      "main": [
+        [
+          {
+            "node": "Reserve Proactive Outbound",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finalize Proactive Skip",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {},
+  "nodeGroups": []
+}
