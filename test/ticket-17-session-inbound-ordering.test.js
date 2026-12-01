@@ -21,7 +21,7 @@ const supersessionMigration = fs.readFileSync(path.join(
   root, 'database', 'migrations', '20261018_ticket_82e_turn_supersession.sql'
 ), 'utf8');
 const schema = fs.readFileSync(path.join(root, 'database', 'schema.sql'), 'utf8');
-const generator = fs.readFileSync(path.join(root, 'scripts', 'refactor-ticket-10-workflow.js'), 'utf8');
+const workflowSource = fs.readFileSync(path.join(root, 'n8n', 'Dietavity Sales Engine (Ticket 10).json'), 'utf8');
 const nodes = new Map(workflow.nodes.map((node) => [node.name, node]));
 
 function outputs(name, index = 0) {
@@ -587,10 +587,9 @@ test('migration, schema snapshot, and canonical workflow retain session-ordering
   assert.match(migration, /historical_completed/);
   assert.match(supersessionMigration, /'superseded'/);
   assert.match(schema, /'superseded'::text/);
-  assert.match(generator, /processing_outcome IS DISTINCT FROM 'superseded'/);
+  assert.match(workflowSource, /processing_outcome IS DISTINCT FROM 'superseded'/);
   assert.match(schema, /messages_inbound_processing_order_seq/);
   assert.match(schema, /messages_session_processing_queue_idx/);
-  assert.match(generator, /require\('\.\.\/lib\/session-ordering'\)/);
   assert.ok(nodes.has('Claim Next Session Inbound'));
   assert.ok(nodes.has('Mark Session Inbound Complete'));
 });

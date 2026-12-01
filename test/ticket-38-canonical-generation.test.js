@@ -66,9 +66,7 @@ test('generation input and responses contain no temporary restoration machinery'
   assert.deepEqual(Object.keys(normalized).sort(), ['error', 'generation_source', 'id', 'is_async_request', 'valid']);
   assert.equal(normalized.valid, true);
   assert.equal(run('Normalize Program Generation Request', {body: {id: 'invalid'}})[0].json.valid, false);
-  for (const source of [fs.readFileSync(workflowPath, 'utf8'), fs.readFileSync(path.join(root, 'scripts/refactor-ticket-10-workflow.js'), 'utf8')]) {
-    assert.doesNotMatch(source, /profile_only|restoration_authorization|LEGACY_PROFILE_ONLY/);
-  }
+  assert.doesNotMatch(fs.readFileSync(workflowPath, 'utf8'), /profile_only|restoration_authorization|LEGACY_PROFILE_ONLY/);
 });
 
 test('eligibility is rechecked by initialization and consent version matches current Setup', () => {
@@ -114,10 +112,10 @@ test('retained customer-context SQL keeps the canonical Postgres credential bind
   );
 });
 
-test('Ticket 10 canonical JSON is explicitly inactive; its legacy generator is not authoritative', () => {
-  const generatorPath = path.join(root, 'scripts/refactor-ticket-10-workflow.js');
-  const source = fs.readFileSync(generatorPath, 'utf8');
+test('Ticket 10 canonical JSON is explicitly inactive and JSON-first', () => {
   assert.equal(workflow.active, false);
-  assert.match(source, /Dietavity Canonical Ledger \(Ticket 9\)/);
-  assert.match(source, /workflow\.active = false/);
+  assert.equal(fs.existsSync(path.join(root, 'scripts/refactor-ticket-10-workflow.js')), false);
+  const n8nDocumentation = fs.readFileSync(path.join(root, 'docs/N8N.md'), 'utf8');
+  assert.match(n8nDocumentation, /committed JSON is\s+the authoritative workflow definition/s);
+  assert.match(n8nDocumentation, /JSON-first and is not regenerated/s);
 });

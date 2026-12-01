@@ -33,8 +33,8 @@ the authoritative workflow definition and must be explicitly inactive. A
 verified production export is reconciled into this JSON after review, with
 instance-only metadata, execution data, and secrets excluded.
 
-`scripts/refactor-ticket-10-workflow.js` is a legacy development utility. It
-is not a deployment source and must not overwrite this canonical JSON.
+The retired Ticket 10 generator is not present in active tooling. This JSON is
+not a deployment byproduct and must be reviewed and validated directly.
 
 Responsibilities include:
 

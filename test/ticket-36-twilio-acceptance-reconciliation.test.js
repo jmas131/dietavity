@@ -15,7 +15,6 @@ const workflow = JSON.parse(fs.readFileSync(path.join(
 const errorWorkflow = JSON.parse(fs.readFileSync(path.join(
   root, 'n8n', 'Global Error Handler.json'
 ), 'utf8'));
-const generator = fs.readFileSync(path.join(root, 'scripts', 'refactor-ticket-10-workflow.js'), 'utf8');
 const preflight = fs.readFileSync(path.join(root, 'database', 'preflight-ticket-36.sql'), 'utf8');
 const nodes = new Map(workflow.nodes.map((node) => [node.name, node]));
 const sid = `SM${'a'.repeat(32)}`;
@@ -62,7 +61,6 @@ test('every generated delivery update uses the Ticket 36 classification contract
     assert.match(update.parameters.query, /IN \('canceled', 'failed', 'undelivered'\)/, update.name);
     assert.match(update.parameters.query, /provider_acceptance_evidence/, update.name);
   }
-  assert.match(generator, /twilio-delivery/);
 });
 
 test('paid reply follows reserve, send, reconcile, assert, state, completion', () => {
