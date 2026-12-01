@@ -18,6 +18,15 @@
 - Automated regressions: `test/*.test.js`, with workflow helpers in `test-support/`.
 - Deployment information is documented in `docs/DEPLOYMENT.md`; documentation may lag the executable repository, so verify commands and artifact names before relying on it.
 
+## Authoritative Git workflow
+
+- `origin/main` is the sole authoritative history for application code, migrations, tracked n8n artifacts, and tests. A production application SHA must be reachable from `origin/main`.
+- Before editing, run `git fetch --prune origin`, verify the branch/upstream/HEAD, and inspect `git status --short`. New ticket branches start from the current `origin/main`, not a local divergent branch, detached commit, or old worktree.
+- Keep worktrees scoped to one branch. Do not merge, rebase, reset, clean, delete, or switch away from uncommitted work. Preserve intentional work with a reviewed commit or explicit approved backup; never silently discard or deploy it.
+- Use a feature branch named `codex/<ticket>-<slug>` and a reviewed pull request into `main`. Do not force-push, rewrite, delete, or directly push to `main`.
+- Before deployment, record the reviewed `main` SHA and later verify the deployed application SHA, the published n8n workflow IDs/revisions, and the applied Supabase migration identifiers. A local artifact or test result alone is not production evidence.
+- Use `docs/RELEASE-VERIFICATION.md` for the release checklist and record each release with `docs/RELEASE-RECORD-TEMPLATE.md`. Do not store secrets, customer data, or full provider payloads in either record.
+
 ## Change and generation discipline
 
 - When changing a generated n8n workflow, change its source module or generator, regenerate the JSON, keep both synchronized, and test the generated artifact. Do not hand-edit only the output or leave the committed output stale.
