@@ -15,10 +15,11 @@ const {
 const { parseListenerConfig } = require('./lib/listener-config');
 const { createConversationEngine } = require('./lib/conversation-engine/service');
 const { createOpenAiConversationLlmClient } = require('./lib/conversation-engine/llm-client');
-const { createConversationEngineHandler } = require('./lib/conversation-engine/internal-route');
+const { createConversationEngineHandler, secretMatches } = require('./lib/conversation-engine/internal-route');
 const { createConversationEngineV4 } = require('./lib/conversation-engine-v4/service');
 const { createPrimaryConversationLlmClient } = require('./lib/conversation-engine-v4/llm-client');
 const { createConversationEngineV4Handler } = require('./lib/conversation-engine-v4/internal-route');
+const { createMediaEnricher, terminateEoslessAudioDecoders, MediaEnrichmentError, mediaTestAllowlist, mediaEnrichmentRequest, safeRedirectDestinationDiagnostic, safeRedirectStatusDiagnostic, safeCdnTransportClass, safeAudioAttachmentDiagnostic, safeOggRejectionStage } = require('./lib/media-enrichment');
 
 const app = express();
 
@@ -47,6 +48,90 @@ const conversationEngineV4 = createConversationEngineV4({
   llmClient: createPrimaryConversationLlmClient(),
 });
 app.post('/internal/conversation-engine/v4/resolve', createConversationEngineV4Handler({ engine: conversationEngineV4 }));
+const mediaEnricher = createMediaEnricher();
+const mediaOperatorIncidentCodes = new Set([
+  'media_retrieval_authorization_failed',
+  'media_retrieval_redirect_invalid',
+  'enrichment_authorization_failed',
+  'enrichment_model_unavailable',
+]);
+const mediaOperatorIncidentDiagnostics = new Set([
+  'twilio_media_metadata_http_401', 'twilio_media_metadata_http_403',
+  'twilio_media_download_http_401', 'twilio_media_download_http_403',
+  'twilio_media_cdn_download_http_401', 'twilio_media_cdn_download_http_403',
+  'twilio_media_metadata_redirect_unapproved',
+  'twilio_media_download_redirect_invalid', 'twilio_media_download_redirect_unapproved',
+  'twilio_media_download_redirect_status_unapproved',
+  'twilio_media_download_redirect_destination_unapproved',
+  'twilio_media_download_dns_unapproved',
+  'twilio_media_cdn_download_redirect_unapproved', 'twilio_media_cdn_download_dns_unapproved',
+  'openai_http_401', 'openai_http_403', 'openai_http_404',
+]);
+function safeMediaOperatorDiagnostic(error) {
+  if (!(error instanceof MediaEnrichmentError) || !mediaOperatorIncidentDiagnostics.has(error.diagnostic)) {
+    return { diagnostic: 'media_operator_incident' };
+  }
+  const result = { diagnostic: error.diagnostic };
+  if (error.diagnostic === 'twilio_media_download_redirect_destination_unapproved') {
+    const redirect = safeRedirectDestinationDiagnostic(error.redirectDiagnostic);
+    if (!redirect) return { diagnostic: 'media_operator_incident' };
+    result.redirect = redirect;
+  }
+  if (error.diagnostic === 'twilio_media_download_redirect_status_unapproved') {
+    const redirectStatus = safeRedirectStatusDiagnostic(error.redirectStatus);
+    if (!redirectStatus) return { diagnostic: 'media_operator_incident' };
+    result.redirect_status = redirectStatus;
+  }
+  return result;
+}
+function createMediaEnrichmentHandler({ enricher = mediaEnricher, secret = process.env.DIETAVITY_CONVERSATION_ENGINE_SECRET, allowlistProvider = mediaTestAllowlist } = {}) {
+  return async (req, res) => {
+    if (!secretMatches(req.get('x-dietavity-conversation-engine-secret'), secret)) return res.status(401).json({ error: 'unauthorized' });
+    const request = mediaEnrichmentRequest(req.body);
+    // A missing, malformed, or empty allowlist is deliberately equivalent to
+    // a denied sender. Do not expose configuration or identity information.
+    if (!request || !allowlistProvider()?.has(request.sender)) {
+      return res.status(200).json({ outcome: 'fallback', code: 'media_not_authorized' });
+    }
+    try { return res.status(200).json(await enricher.enrich(request.attachment)); }
+    catch (error) {
+    // Provider credential and configured-model failures are operator incidents,
+    // not statements about the customer's attachment. The canonical workflow
+    // persists a terminal reconciliation record and invokes its error path.
+    if (error instanceof MediaEnrichmentError && mediaOperatorIncidentCodes.has(error.code)) {
+      return res.status(200).json({ outcome: 'operator_required', code: error.code, ...safeMediaOperatorDiagnostic(error) });
+    }
+    // Other permanent attachment failures get the deterministic clarification.
+    // Transport/provider failures remain retryable.
+    if (error instanceof MediaEnrichmentError && !error.transient) {
+      const fallback = { outcome: 'fallback', code: error.code };
+      if (error.code === 'invalid_attachment') {
+        const diagnostic = safeAudioAttachmentDiagnostic(error.diagnostic);
+        if (diagnostic) fallback.diagnostic = diagnostic;
+        if (diagnostic === 'twilio_media_audio_ogg_invalid') {
+          const oggStage = safeOggRejectionStage(error.oggStage);
+          if (oggStage) fallback.ogg_stage = oggStage;
+        }
+      }
+      return res.status(200).json(fallback);
+    }
+    // Keep the non-2xx status so n8n's error path and Recovery Poller retain
+    // their retry semantics. The body contains only stable categories, never
+    // provider bodies, media identifiers, URLs, or credentials.
+    const result = {
+      outcome: 'retry',
+      code: error instanceof MediaEnrichmentError ? error.code : 'media_unavailable',
+      diagnostic: error instanceof MediaEnrichmentError && typeof error.diagnostic === 'string'
+        ? error.diagnostic : 'media_unexpected_failure',
+    };
+    if (error instanceof MediaEnrichmentError && error.diagnostic === 'twilio_media_cdn_download_network_failure') {
+      result.transport_class = safeCdnTransportClass(error.transportClass) || 'network_other';
+    }
+    return res.status(503).json(result);
+    }
+  };
+}
+app.post('/internal/media-enrichment/v1/resolve', createMediaEnrichmentHandler());
 
 app.set('view engine', 'ejs');
 
@@ -2445,9 +2530,20 @@ app.use((error, req, res, next) => {
 if (require.main === module) {
   try {
     const listener = parseListenerConfig();
-    app.listen(listener.port, listener.host, () => {
+    const server = app.listen(listener.port, listener.host, () => {
       console.log(`Dietavity listening on ${listener.host}:${listener.port}`);
     });
+    let shuttingDown = false;
+    const shutdown = () => {
+      if (shuttingDown) return;
+      shuttingDown = true;
+      terminateEoslessAudioDecoders();
+      server.close(() => process.exit(0));
+      const forceExit = setTimeout(() => process.exit(0), 1_000);
+      forceExit.unref();
+    };
+    process.once('SIGTERM', shutdown);
+    process.once('SIGINT', shutdown);
   } catch {
     // Do not print supplied configuration values. A malformed listener must
     // stop rather than falling back to an accidental wildcard bind.
@@ -2458,3 +2554,4 @@ if (require.main === module) {
 }
 
 module.exports = app;
+module.exports.createMediaEnrichmentHandler = createMediaEnrichmentHandler;
