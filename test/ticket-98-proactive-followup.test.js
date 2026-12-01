@@ -7,6 +7,7 @@ const root = path.join(__dirname, '..');
 const migration = fs.readFileSync(path.join(root, 'database/migrations/20261201_ticket_98_proactive_whatsapp_followups.sql'), 'utf8');
 const workflow = require('../n8n/Dietavity WhatsApp Proactive Follow-up (Ticket 98).json');
 const sales = require('../n8n/Dietavity Sales Engine (Ticket 10).json');
+const ordering = require('../lib/session-ordering');
 const node = (w, name) => w.nodes.find(value => value.name === name);
 test('Ticket 98 has a staff-only inactive independent scheduler and preserves each claimed item', () => {
   assert.equal(workflow.active, false);
@@ -31,4 +32,12 @@ test('Ticket 98 treats ambiguous Twilio delivery as reconciliation and keeps V4 
   assert.match(query, /message_kind = 'proactive_followup'/);
   assert.match(query, /proactive_source_inbound_id/);
   assert.match(query, /UNION ALL\s+SELECT 'assistant'::text AS role, text, source_processing_order, timestamp, id, role_sort FROM proactive_assistant_turns\s*\), nonempty_history/s);
+});
+test('Ticket 98 suppresses only explicit proactive opt-outs at canonical inbound reservation', () => {
+  const sql = ordering.RESERVE_INBOUND_SQL;
+  assert.match(sql, /explicit_proactive_opt_out/);
+  assert.match(sql, /suppress_whatsapp_proactive_followups\(session_id, id\)/);
+  for (const phrase of ['stop', 'alto', 'baja', 'no\\s+mas\\s+mensajes', 'no\\s+me\\s+escriban', 'cancelar\\s+mensajes']) assert.ok(sql.includes(phrase), phrase);
+  assert.doesNotMatch(sql, /\|no\|/);
+  assert.match(sql, /ON CONFLICT \(idempotency_key\).*DO NOTHING[\s\S]*explicit_proactive_opt_out/);
 });
