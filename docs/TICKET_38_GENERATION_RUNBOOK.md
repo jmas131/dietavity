@@ -22,12 +22,12 @@ Normal paid one-time customers do not require a subscription. Purchase ordering 
 - Focused canonical, Setup, portal, purchase, start-date and meal-contract tests: **54 passed, 0 failed, 0 skipped**.
 - Explicit in-memory PostgreSQL suite executing the generated SQL: **26 passed, 0 failed, 0 skipped**. Covers positive continuation, one-time initialization, direct-initializer rejection, consent/status variants, sequential repeats, rollback, and Week 1 parsing/persistence/planning/events with a deterministic seven-day model fixture.
 - Full canonical `package.json` test script (`node --test`): **375 passed, 0 failed, 0 skipped**. This includes Sales Engine and historical lifecycle regressions. The bundled Node executable was used because `node`/`npm` are not on this workspace's default PATH.
-- A generation test executes the real Ticket 10 generator with an intercepted file write and compares the complete artifact byte-for-byte.
+- The committed Ticket 10 JSON is validated directly as the authoritative
+  inactive import artifact; it is not regenerated from a legacy script.
 
 Reproduce on a development host with Node on PATH:
 
 ```bash
-node scripts/refactor-ticket-10-workflow.js
 node --test test/ticket-38-canonical-generation.test.js test/ticket-4-purchase-and-scheduled-preparation.test.js test/ticket-3-setup-program-status.test.js test/program-start.test.js test/ticket-s2-workflow.test.js test/ticket-21-practical-meal-generation.test.js
 npm test
 ```

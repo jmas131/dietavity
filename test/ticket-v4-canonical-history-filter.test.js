@@ -30,7 +30,6 @@ test('V4 history excludes blank ledger projections before its chronological 30-e
   assert.equal(bounded.at(-1).text, 'mensaje 31');
 });
 
-test('generator carries the same V4 nonempty-history SQL correction', () => {
-  const generator = fs.readFileSync(path.join(root, 'scripts/refactor-ticket-10-workflow.js'), 'utf8');
-  assert.match(generator, /nonempty_history AS \(\s*SELECT \* FROM chronological_history\s*WHERE text !~ '\^\[\[:space:\]\]\*\$'/s);
+test('canonical V4 context query retains the nonempty-history correction', () => {
+  assert.match(context.parameters.query, /nonempty_history AS \(\s*SELECT \* FROM chronological_history\s*WHERE text !~ '\^\[\[:space:\]\]\*\$'/s);
 });

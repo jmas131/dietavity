@@ -5,7 +5,8 @@ Generated artifacts:
 - `n8n/Dietavity WhatsApp Recovery Poller.json`
 - `n8n/Dietavity Sales Engine (Ticket 10).json`
 
-Regenerate both with `node scripts/refactor-ticket-10-workflow.js`.
+Review and validate both tracked JSON artifacts directly. The Sales Engine is
+JSON-first and is not regenerated from a legacy script.
 
 The poller contains the unchanged `Resume Verified WhatsApp Requests` schedule
 (every minute), the unchanged `Find Verified WhatsApp Sessions` Postgres lookup,

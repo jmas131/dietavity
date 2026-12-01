@@ -27,8 +27,17 @@ test('Ticket 93 canonical Sales Engine is structurally valid and explicitly inac
   for (const node of workflow.nodes.filter(node => node.type === 'n8n-nodes-base.twilio')) credential(node, 'twilioApi');
   for (const node of workflow.nodes.filter(node => node.type === '@n8n/n8n-nodes-langchain.lmChatOpenAi')) credential(node, 'openAiApi');
   for (const name of ['Call V4 Conversation Engine', 'Call V4 Conversation Engine Recovery']) credential(nodes.get(name), 'httpHeaderAuth');
+  credential(nodes.get('Call Media Enrichment'), 'httpHeaderAuth');
   assert.equal(nodes.get('Generate 28-Day Program Webhook').webhookId, '6849a922-11cc-406c-8ab4-555ddfa95d59');
   assert.equal(nodes.get('Release Additional V4 Acquired Claims').credentials.postgres.id, 'gXJ1myheSM6x1XB8');
+  for (const name of [
+    'Authorize Production WhatsApp Recipient', 'Route Media Enrichment', 'Call Media Enrichment',
+    'Classify Media Enrichment Result', 'Route Media Enrichment Result', 'Persist Media Enrichment',
+    'Record Media Retrieval Authorization Incident', 'Fail Closed Media Retrieval Authorization',
+    'Serialize V4 Acquired Claims', 'Route V4 Serialized Claim', 'Release Additional V4 Acquired Claims',
+    'Assert Additional V4 Claims Released', 'Fail Closed Invalid Session Claim State',
+    'Initialize V4 WhatsApp Parts Loop',
+  ]) assert.ok(nodes.has(name), `missing validated Ticket 96B/V4 node: ${name}`);
 });
 
 test('Ticket 93 retains recovery routing and both V4 incident hotfixes', () => {
