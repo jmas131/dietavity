@@ -60,7 +60,7 @@ test('Ticket 98 runtime: claim, SKIP/new inbound, suppression, dispatch and prov
     const changedClaim = await db.query('SELECT * FROM public.claim_whatsapp_proactive_followups($1::jsonb)', [{ owner: 'revalidation', staff_only: true, staff_identities: [changedIdentity] }]);
     const changedReserved = await db.query('SELECT * FROM public.finalize_whatsapp_proactive_followup($1::jsonb)', [{ followup_id: changedClaim.rows[0].id, result: 'SEND', body: '¿Quieres retomar las ideas de comida?' }]);
     const newerInbound = await inbound(db, changedIdentity, 0, '84');
-    await db.query('UPDATE public.messages SET processing_completed_at=NULL, processing_owner=$2 WHERE id=$1', [newerInbound, 'active-inbound']);
+    await db.query("UPDATE public.messages SET processing_completed_at=NULL, processing_owner=$2, processing_lease_until=now()+interval '15 minutes' WHERE id=$1", [newerInbound, 'active-inbound']);
     assert.equal((await db.query('SELECT * FROM public.begin_whatsapp_proactive_dispatch($1::uuid)', [changedClaim.rows[0].id])).rowCount, 0);
     assert.equal((await db.query('SELECT state FROM public.whatsapp_proactive_followups WHERE id=$1', [changedClaim.rows[0].id])).rows[0].state, 'canceled');
     assert.equal((await db.query('SELECT delivery_status FROM public.messages WHERE id=$1', [changedReserved.rows[0].id])).rows[0].delivery_status, 'pending');
