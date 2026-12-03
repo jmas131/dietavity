@@ -41,7 +41,7 @@
         "operation": "executeQuery",
         "query": "SELECT * FROM public.claim_whatsapp_proactive_followups($1::jsonb);",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ owner: $execution.id, staff_only: true, staff_identities: String($env.PROACTIVE_FOLLOWUP_STAFF_IDENTITIES || '').split(',').map(value => value.trim()).filter(Boolean) }) }}"
+          "queryReplacement": "={{ JSON.stringify({ owner: $execution.id, audience_mode: String($env.PROACTIVE_FOLLOWUP_AUDIENCE_MODE || '').trim(), staff_identities: String($env.PROACTIVE_FOLLOWUP_STAFF_IDENTITIES || '').split(',').map(value => value.trim()).filter(Boolean) }) }}"
         }
       },
       "credentials": {
