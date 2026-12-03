@@ -29,16 +29,16 @@ test('V4 accepts only bounded derived media context, never raw media', () => {
 });
 
 test('V4 output validation is structural only and permits arbitrary natural food wording', () => {
-  const valid = validateModelOutput({ response: 'Con esos huauzontlez puedes hacer tortitas sencillas; si tienes huevo, úsalos para ligarlas.', memory_updates: [{ kind: 'preference', action: 'add', value: 'le gustan los huauzontles' }] });
+  const valid = validateModelOutput({ response: 'Con esos huauzontlez puedes hacer tortitas sencillas; si tienes huevo, úsalos para ligarlas.', memory_updates: [{ kind: 'preference', action: 'add', value: 'le gustan los huauzontles' }], proactive_outcome: 'open' });
   assert.equal(valid.response.includes('huauzontlez'), true);
   assert.throws(() => validateModelOutput({ response: 'Hola', memory_updates: [], intent: 'food_decision' }), /V4_MODEL_OUTPUT_INVALID/u);
-  assert.throws(() => validateModelOutput({ response: '', memory_updates: [] }), /V4_MODEL_OUTPUT_INVALID/u);
+  assert.throws(() => validateModelOutput({ response: '', memory_updates: [], proactive_outcome: 'open' }), /V4_MODEL_OUTPUT_INVALID/u);
   assert.throws(() => validateModelOutput({ response: 'Hola', memory_updates: [{ kind: 'inventory', action: 'add', value: 'pollo' }] }), /V4_MODEL_OUTPUT_INVALID/u);
 });
 
 test('V4 invokes exactly one primary model with authority and safety context, then returns proposed memory only', async () => {
   let received;
-  const engine = createConversationEngineV4({ llmClient: { configuration: { model: 'gpt-6.1-sol' }, async generate(request) { received = request; return { response: 'Haz pollo con calabacitas en sartén y un poco de sal.', memory_updates: [] }; } } });
+  const engine = createConversationEngineV4({ llmClient: { configuration: { model: 'gpt-6.1-sol' }, async generate(request) { received = request; return { response: 'Haz pollo con calabacitas en sartén y un poco de sal.', memory_updates: [], proactive_outcome: 'open' }; } } });
   const response = await engine.resolve(input());
   assert.equal(response.generation_status, 'generated');
   assert.equal(response.model, 'gpt-6.1-sol');
@@ -51,13 +51,13 @@ test('V4 invokes exactly one primary model with authority and safety context, th
 
 test('V4 primary client uses one strict structured OpenAI call and exposes controlled failures', async () => {
   const calls = [];
-  const client = createPrimaryConversationLlmClient({ apiKey: 'test-key', http: { async post(_url, body, options) { calls.push({ body, options }); return { data: { choices: [{ message: { content: JSON.stringify({ response: 'Prueba unas quesadillas de flor de calabaza.', memory_updates: [] }) } }] } }; } } });
+  const client = createPrimaryConversationLlmClient({ apiKey: 'test-key', http: { async post(_url, body, options) { calls.push({ body, options }); return { data: { choices: [{ message: { content: JSON.stringify({ response: 'Prueba unas quesadillas de flor de calabaza.', memory_updates: [], proactive_outcome: 'open' }) } }] } }; } } });
   const output = await client.generate(buildRequest(input()));
   assert.equal(output.response, 'Prueba unas quesadillas de flor de calabaza.');
   assert.equal(calls.length, 1);
   assert.equal(calls[0].body.model, 'gpt-6.1-sol');
   assert.equal(calls[0].body.response_format.json_schema.strict, true);
-  assert.deepEqual(calls[0].body.response_format.json_schema.schema.required, ['response', 'memory_updates']);
+  assert.deepEqual(calls[0].body.response_format.json_schema.schema.required, ['response', 'memory_updates', 'proactive_outcome']);
   assert.match(calls[0].body.messages[0].content, /medical_policy/u);
   await assert.rejects(() => createPrimaryConversationLlmClient({ apiKey: '', http: {} }).generate({}), error => error instanceof ConversationV4LlmError && error.code === 'llm_unavailable');
 });

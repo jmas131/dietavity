@@ -9212,6 +9212,27 @@ ALTER TABLE public.whatsapp_proactive_suppressions FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON public.whatsapp_proactive_followups, public.whatsapp_proactive_suppressions FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.whatsapp_proactive_followups, public.whatsapp_proactive_suppressions TO service_role;
 
+CREATE TABLE public.conversation_proactive_eligibility (
+  source_inbound_message_id uuid PRIMARY KEY REFERENCES public.messages(id) ON DELETE RESTRICT,
+  session_id text NOT NULL,
+  source_processing_order bigint NOT NULL,
+  outcome text NOT NULL CHECK (outcome IN ('open','closed','opt_out')),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX conversation_proactive_eligibility_session_order_idx ON public.conversation_proactive_eligibility (session_id, source_processing_order DESC);
+ALTER TABLE public.conversation_proactive_eligibility ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.conversation_proactive_eligibility FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON public.conversation_proactive_eligibility FROM PUBLIC, anon, authenticated, service_role;
+CREATE TABLE public.conversation_proactive_eligibility_failures (
+  source_inbound_message_id uuid PRIMARY KEY REFERENCES public.messages(id) ON DELETE RESTRICT,
+  session_id text NOT NULL,
+  failure_code text NOT NULL CHECK (failure_code IN ('invalid_or_missing','persistence_failure')),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.conversation_proactive_eligibility_failures ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.conversation_proactive_eligibility_failures FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON public.conversation_proactive_eligibility_failures FROM PUBLIC, anon, authenticated, service_role;
+
 CREATE FUNCTION public.proactive_followup_dispatchable(p_identity text, p_inbound_id uuid, p_inbound_at timestamptz)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
   SELECT (now() AT TIME ZONE 'America/Mexico_City')::time >= time '08:00'

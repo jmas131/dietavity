@@ -107,7 +107,7 @@ test('V4 uses the authenticated V4 route, structural validation, and atomic rese
   assert.deepEqual(outputs('Prepare V4 WhatsApp Message Parts'), ['Reserve V4 Reply With Memory']);
   assert.deepEqual(outputs('Reserve V4 Reply With Memory'), ['Initialize V4 WhatsApp Parts Loop']);
   assert.deepEqual(outputs('Initialize V4 WhatsApp Parts Loop'), ['Loop V4 WhatsApp Parts']);
-  assert.match(node('Reserve V4 Reply With Memory').parameters.query, /reserve_conversation_v4_reply_with_memory/);
+  assert.match(node('Reserve V4 Reply With Memory').parameters.query, /reserve_conversation_v4_reply_with_proactive_eligibility/);
   const reservationReplacement = node('Reserve V4 Reply With Memory').parameters.options.queryReplacement;
   assert.match(reservationReplacement, /^=\{\{ JSON\.stringify\(\{/);
   assert.match(reservationReplacement, /user_id: \$\('Claim Next Session Inbound'\)\.item\.json\.user_id \} : \{\}/);
@@ -145,7 +145,7 @@ test('V4 n8n response validation preserves arbitrary natural language and valida
     contract_version: 'conversation-engine-v4-response-v1', engine_version: 'conversation-engine-v4-primary-v1',
     request_id: UUID, model: 'gpt-6.1-sol', generation_status: 'generated',
     response: 'Con huauzontlez puedes hacer algo rico aunque la palabra esté escrita distinto.',
-    memory_updates: [{ kind: 'preference', action: 'add', value: 'le gustan los huauzontles' }], memory_update_count: 1,
+    memory_updates: [{ kind: 'preference', action: 'add', value: 'le gustan los huauzontles' }], memory_update_count: 1, proactive_outcome: 'open', proactive_outcome_status: 'valid',
   };
   const validated = runCode('Validate V4 Conversation Engine Response', { response }, target => {
     assert.equal(target, 'Build V4 Conversation Engine Request');
@@ -153,6 +153,7 @@ test('V4 n8n response validation preserves arbitrary natural language and valida
   });
   assert.equal(validated.assistant_response, response.response);
   assert.deepEqual(JSON.parse(JSON.stringify(validated.memory_updates)), response.memory_updates);
+  assert.equal(validated.proactive_outcome, 'open');
   assert.throws(() => runCode('Validate V4 Conversation Engine Response', { response: { ...response, memory_update_count: 2 } }, () => ({ request_id: UUID })), /CONVERSATION_V4_RESPONSE_INVALID/);
 });
 
