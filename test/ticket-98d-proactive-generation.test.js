@@ -45,6 +45,13 @@ test('Ticket 98D accepts only exact SKIP or bounded SEND objects', () => {
   assert.equal(validate(response('{"result":"SEND","body":"x","extra":true}'))[0].json.result, 'SKIP');
 });
 
+test('Ticket 98D blocks JavaScript word-boundary commercial terms but permits ordinary check-ins', () => {
+  for (const term of ['precio', 'pagar', 'descuento']) {
+    assert.equal(validate(response(JSON.stringify({ result: 'SEND', body: `¿Quieres hablar del ${term}?` })))[0].json.result, 'SKIP');
+  }
+  assert.deepEqual(JSON.parse(JSON.stringify(validate(response('{"result":"SEND","body":"¿Te sirvió la idea que vimos?"}')))), [{ json: { followup_id: 'followup-98d', result: 'SEND', body: '¿Te sirvió la idea que vimos?' } }]);
+});
+
 test('Ticket 98D configures JSON output and a non-repetitive check-in prompt', () => {
   const generator = node('Generate Proactive Follow-up');
   const prompt = generator.parameters.responses.values[0].content;
