@@ -120,7 +120,7 @@
           "values": [
             {
               "role": "system",
-              "content": "Return only JSON: {\"result\":\"SKIP\"} or {\"result\":\"SEND\",\"body\":\"...\"}. Mexican Spanish, max 600 characters, grounded in history, at most one question. Never promote payment, price, offers, checkout, links, trials, or medical advice. If uncertain, return SKIP."
+              "content": "Return only JSON: {\"result\":\"SKIP\"} or {\"result\":\"SEND\",\"body\":\"...\"}. Continue the existing conversation naturally; never repeat, restate, summarize, or expand an answer already given in history. Never send an unsolicited recipe, ingredient list, or cooking instructions. Prefer a short, contextual check-in with at most one easy question; max 280 characters. Never promote payment, price, offers, checkout, links, trials, or medical advice. If a meaningful, non-repetitive follow-up is not possible, return SKIP."
             },
             {
               "role": "user",
@@ -129,7 +129,9 @@
           ]
         },
         "builtInTools": {},
-        "options": {}
+        "options": {
+          "responseFormat": "json_object"
+        }
       },
       "credentials": {
         "openAiApi": {
@@ -148,7 +150,7 @@
       ],
       "id": "98000000-0000-4000-8000-000000000007",
       "parameters": {
-        "jsCode": "const raw=$input.first().json; const value=typeof raw.output==='string'?JSON.parse(raw.output):raw.output||raw; const followup_id=$('Build Follow-up Context').item.json.followup_id; if(!value||!['SEND','SKIP'].includes(value.result)) throw new Error('PROACTIVE_RESULT_INVALID'); if(value.result==='SKIP') return [{json:{followup_id,result:'SKIP'}}]; const body=String(value.body||'').trim(); if(!body||body.length>600||/(https?:\\/\\/|\\m(pago|pagar|precio|descuento|oferta|checkout)\\M)/i.test(body)) throw new Error('PROACTIVE_RESULT_INVALID'); return [{json:{followup_id,result:'SEND',body}}];"
+        "jsCode": "const followup_id=$('Build Follow-up Context').item.json.followup_id;\nconst reject=reason=>[{json:{followup_id,result:'SKIP',validation_reason:reason}}];\nconst own=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.getOwnPropertySymbols(value).length===0&&Object.getOwnPropertyNames(value).length===keys.length&&keys.every(key=>Object.prototype.hasOwnProperty.call(value,key));\nconst raw=$input.first().json;\nlet text=null;\nif(typeof raw.output==='string') text=raw.output;\nelse if(Array.isArray(raw.output)) {\n  const texts=raw.output\n    .filter(item=>item&&item.type==='message'&&item.status==='completed'&&item.role==='assistant'&&Array.isArray(item.content))\n    .flatMap(item=>item.content.filter(part=>part&&part.type==='output_text'&&typeof part.text==='string').map(part=>part.text));\n  if(texts.length===1) text=texts[0];\n}\nif(typeof text!=='string'||!text.trim()) return reject('invalid_or_ambiguous_openai_response');\nlet value;\ntry { value=JSON.parse(text); } catch { return reject('invalid_proactive_json'); }\nif(!own(value,['result'])&&!own(value,['result','body'])) return reject('invalid_proactive_shape');\nif(value.result==='SKIP'&&own(value,['result'])) return [{json:{followup_id,result:'SKIP'}}];\nif(value.result!=='SEND'||!own(value,['result','body'])) return reject('invalid_proactive_result');\nconst body=typeof value.body==='string'?value.body.trim():'';\nif(!body||body.length>280||/(https?:\\/\\/|\\m(pago|pagar|precio|descuento|oferta|checkout)\\M)/i.test(body)) return reject('invalid_proactive_body');\nreturn [{json:{followup_id,result:'SEND',body}}];"
       }
     },
     {
