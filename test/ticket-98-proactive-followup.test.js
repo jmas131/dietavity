@@ -9,11 +9,12 @@ const workflow = require('../n8n/Dietavity WhatsApp Proactive Follow-up (Ticket 
 const sales = require('../n8n/Dietavity Sales Engine (Ticket 10).json');
 const ordering = require('../lib/session-ordering');
 const node = (w, name) => w.nodes.find(value => value.name === name);
-test('Ticket 98 has a staff-only inactive independent scheduler and preserves each claimed item', () => {
+test('Ticket 98 keeps an inactive scheduler and passes explicit audience configuration to PostgreSQL', () => {
   assert.equal(workflow.active, false);
   assert.equal(node(workflow, 'Every 15 Minutes').parameters.rule.interval[0].minutesInterval, 15);
   assert.equal(workflow.settings.timezone, 'America/Mexico_City');
-  assert.match(node(workflow, 'Claim Eligible Proactive Follow-ups').parameters.options.queryReplacement, /staff_only: true/);
+  assert.match(node(workflow, 'Claim Eligible Proactive Follow-ups').parameters.options.queryReplacement, /audience_mode/);
+  assert.match(node(workflow, 'Claim Eligible Proactive Follow-ups').parameters.options.queryReplacement, /PROACTIVE_FOLLOWUP_AUDIENCE_MODE/);
   assert.match(node(workflow, 'Expand Claimed Follow-ups').parameters.jsCode, /\$input\.all\(\)\.map/);
   assert.equal(workflow.connections['Expand Claimed Follow-ups'].main[0][0].node, 'Get Proactive Canonical Context');
 });

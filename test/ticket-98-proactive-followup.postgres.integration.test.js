@@ -9,9 +9,11 @@ const url = process.env.LOCAL_TICKET98_DB_URL;
 const sid = suffix => `+52155598${suffix}`;
 async function client() { const value = new Client({ connectionString: url }); await value.connect(); return value; }
 async function inbound(db, identity, hours, suffix, extra = {}) {
-  const result = await db.query(`INSERT INTO public.messages (session_id,direction,body,message_kind,provider,provider_message_sid,idempotency_key,delivery_status,processing_order,processing_completed_at,metadata,"timestamp")
-    VALUES ($1,'inbound','mensaje','user','twilio',$2,$3,'received',nextval('public.messages_inbound_processing_order_seq'),now(),$4,now()-($5::text||' hours')::interval) RETURNING id`,
+  const result = await db.query(`INSERT INTO public.messages (session_id,direction,body,message_kind,provider,provider_message_sid,idempotency_key,delivery_status,processing_order,processing_completed_at,processing_outcome,metadata,"timestamp")
+    VALUES ($1,'inbound','mensaje','user','twilio',$2,$3,'received',nextval('public.messages_inbound_processing_order_seq'),now(),'completed',$4,now()-($5::text||' hours')::interval) RETURNING id,processing_order`,
   [identity, `SM${(`${identity}:${suffix}`).replace(/[^0-9a-f]/gi, 'a').slice(-32).padStart(32, '0')}`, `inbound:${identity}:${suffix}`, extra.metadata || {}, String(hours)]);
+  await db.query(`INSERT INTO public.conversation_proactive_eligibility(source_inbound_message_id,session_id,source_processing_order,outcome)
+    VALUES($1,$2,$3,$4)`, [result.rows[0].id, identity, result.rows[0].processing_order, extra.outcome || 'open']);
   return result.rows[0].id;
 }
 async function dispatchingFollowup(db, identity, sourceId, suffix) {
@@ -25,7 +27,7 @@ test('Ticket 98 runtime: claim, SKIP/new inbound, suppression, dispatch and prov
   const db = await client(); const identity = sid('0001'); const identity2 = sid('0002');
   try {
     for (const [target, base] of [[identity, '1'], [identity2, '4']]) for (const [hours, tail] of [[14,'1'],[13,'2'],[12,'3']]) await inbound(db, target, hours, `${base}${tail}`);
-    const payload = { owner: 'qualification', staff_only: true, staff_identities: [identity, identity2] };
+    const payload = { owner: 'qualification', audience_mode: 'staff_only', staff_identities: [identity, identity2] };
     const claimed = await db.query('SELECT * FROM public.claim_whatsapp_proactive_followups($1::jsonb)', [payload]);
     assert.equal(claimed.rowCount, 2);
     const first = claimed.rows.find(row => row.whatsapp_identity === identity);
@@ -57,7 +59,7 @@ test('Ticket 98 runtime: claim, SKIP/new inbound, suppression, dispatch and prov
 
     const changedIdentity = sid('0008');
     for (const [hours, suffix] of [[14, '81'], [13, '82'], [12, '83']]) await inbound(db, changedIdentity, hours, suffix);
-    const changedClaim = await db.query('SELECT * FROM public.claim_whatsapp_proactive_followups($1::jsonb)', [{ owner: 'revalidation', staff_only: true, staff_identities: [changedIdentity] }]);
+    const changedClaim = await db.query('SELECT * FROM public.claim_whatsapp_proactive_followups($1::jsonb)', [{ owner: 'revalidation', audience_mode: 'staff_only', staff_identities: [changedIdentity] }]);
     const changedReserved = await db.query('SELECT * FROM public.finalize_whatsapp_proactive_followup($1::jsonb)', [{ followup_id: changedClaim.rows[0].id, result: 'SEND', body: '¿Quieres retomar las ideas de comida?' }]);
     const newerInbound = await inbound(db, changedIdentity, 0, '84');
     await db.query("UPDATE public.messages SET processing_completed_at=NULL, processing_owner=$2, processing_lease_until=now()+interval '15 minutes' WHERE id=$1", [newerInbound, 'active-inbound']);
@@ -71,7 +73,7 @@ test('Ticket 98 runtime: concurrent claims and delivery outcomes are one-way', {
   const seed = await client(); const identity = sid('0004');
   try {
     for (const [hours, suffix] of [[14,'41'],[13,'42'],[12,'43']]) await inbound(seed, identity, hours, suffix);
-    const payload = { owner: 'concurrent', staff_only: true, staff_identities: [identity] };
+    const payload = { owner: 'concurrent', audience_mode: 'staff_only', staff_identities: [identity] };
     const [left, right] = await Promise.all([client(), client()]);
     try {
       const claims = await Promise.all([left.query('SELECT * FROM public.claim_whatsapp_proactive_followups($1::jsonb)', [payload]), right.query('SELECT * FROM public.claim_whatsapp_proactive_followups($1::jsonb)', [payload])]);
