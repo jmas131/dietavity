@@ -27,7 +27,7 @@ const response = text => ({
 
 test('Ticket 98D parses the actual completed OpenAI Responses output shape', () => {
   const result = validate(response('{"result":"SEND","body":"¿Te sirvió la idea que vimos?"}'));
-  assert.deepEqual(JSON.parse(JSON.stringify(result)), [{ json: { followup_id: 'followup-98d', result: 'SEND', body: '¿Te sirvió la idea que vimos?' } }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), { json: { followup_id: 'followup-98d', result: 'SEND', body: '¿Te sirvió la idea que vimos?' } });
 });
 
 test('Ticket 98D rejects malformed, ambiguous, and arbitrary prose as durable SKIP', () => {
@@ -36,20 +36,20 @@ test('Ticket 98D rejects malformed, ambiguous, and arbitrary prose as durable SK
     { output: response('{"result":"SEND","body":"hola"}').output.concat(response('{"result":"SKIP"}').output) },
     { output: [] },
     response('{"result":"SEND","body":"https://example.test"}'),
-  ]) assert.equal(validate(raw)[0].json.result, 'SKIP');
+  ]) assert.equal(validate(raw).json.result, 'SKIP');
 });
 
 test('Ticket 98D accepts only exact SKIP or bounded SEND objects', () => {
-  assert.deepEqual(JSON.parse(JSON.stringify(validate(response('{"result":"SKIP"}')))), [{ json: { followup_id: 'followup-98d', result: 'SKIP' } }]);
-  assert.equal(validate(response('{"result":"SKIP","body":"no"}'))[0].json.result, 'SKIP');
-  assert.equal(validate(response('{"result":"SEND","body":"x","extra":true}'))[0].json.result, 'SKIP');
+  assert.deepEqual(JSON.parse(JSON.stringify(validate(response('{"result":"SKIP"}')))), { json: { followup_id: 'followup-98d', result: 'SKIP' } });
+  assert.equal(validate(response('{"result":"SKIP","body":"no"}')).json.result, 'SKIP');
+  assert.equal(validate(response('{"result":"SEND","body":"x","extra":true}')).json.result, 'SKIP');
 });
 
 test('Ticket 98D blocks JavaScript word-boundary commercial terms but permits ordinary check-ins', () => {
   for (const term of ['precio', 'pagar', 'descuento']) {
-    assert.equal(validate(response(JSON.stringify({ result: 'SEND', body: `¿Quieres hablar del ${term}?` })))[0].json.result, 'SKIP');
+    assert.equal(validate(response(JSON.stringify({ result: 'SEND', body: `¿Quieres hablar del ${term}?` }))).json.result, 'SKIP');
   }
-  assert.deepEqual(JSON.parse(JSON.stringify(validate(response('{"result":"SEND","body":"¿Te sirvió la idea que vimos?"}')))), [{ json: { followup_id: 'followup-98d', result: 'SEND', body: '¿Te sirvió la idea que vimos?' } }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(validate(response('{"result":"SEND","body":"¿Te sirvió la idea que vimos?"}')))), { json: { followup_id: 'followup-98d', result: 'SEND', body: '¿Te sirvió la idea que vimos?' } });
 });
 
 test('Ticket 98D configures JSON output and a non-repetitive check-in prompt', () => {
