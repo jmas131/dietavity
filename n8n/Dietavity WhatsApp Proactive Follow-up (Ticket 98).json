@@ -97,7 +97,8 @@
       ],
       "id": "98000000-0000-4000-8000-000000000005",
       "parameters": {
-        "jsCode": "const value=$input.first().json; const history=typeof value.canonical_history==='string'?JSON.parse(value.canonical_history):value.canonical_history; if(!value.id||!Array.isArray(history)) throw new Error('PROACTIVE_CONTEXT_INVALID'); return [{json:{followup_id:value.id,history}}];"
+        "mode": "runOnceForEachItem",
+        "jsCode": "const value=$json; if(!value.id) throw new Error('PROACTIVE_CONTEXT_INVALID'); try { const history=typeof value.canonical_history==='string'?JSON.parse(value.canonical_history):value.canonical_history; return {json:{followup_id:value.id,history:Array.isArray(history)?history:[],force_skip:Array.isArray(history)?null:'invalid_proactive_context'}}; } catch { return {json:{followup_id:value.id,history:[],force_skip:'invalid_proactive_context'}}; }"
       }
     },
     {
@@ -138,7 +139,9 @@
           "id": "zdfamkE449xSCuUF",
           "name": "Nutritionist Assistant"
         }
-      }
+      },
+      "continueOnFail": true,
+      "onError": "continueRegularOutput"
     },
     {
       "name": "Validate Proactive Result",
@@ -150,7 +153,8 @@
       ],
       "id": "98000000-0000-4000-8000-000000000007",
       "parameters": {
-        "jsCode": "const followup_id=$('Build Follow-up Context').item.json.followup_id;\nconst reject=reason=>[{json:{followup_id,result:'SKIP',validation_reason:reason}}];\nconst own=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.getOwnPropertySymbols(value).length===0&&Object.getOwnPropertyNames(value).length===keys.length&&keys.every(key=>Object.prototype.hasOwnProperty.call(value,key));\nconst raw=$input.first().json;\nlet text=null;\nif(typeof raw.output==='string') text=raw.output;\nelse if(Array.isArray(raw.output)) {\n  const texts=raw.output\n    .filter(item=>item&&item.type==='message'&&item.status==='completed'&&item.role==='assistant'&&Array.isArray(item.content))\n    .flatMap(item=>item.content.filter(part=>part&&part.type==='output_text'&&typeof part.text==='string').map(part=>part.text));\n  if(texts.length===1) text=texts[0];\n}\nif(typeof text!=='string'||!text.trim()) return reject('invalid_or_ambiguous_openai_response');\nlet value;\ntry { value=JSON.parse(text); } catch { return reject('invalid_proactive_json'); }\nif(!own(value,['result'])&&!own(value,['result','body'])) return reject('invalid_proactive_shape');\nif(value.result==='SKIP'&&own(value,['result'])) return [{json:{followup_id,result:'SKIP'}}];\nif(value.result!=='SEND'||!own(value,['result','body'])) return reject('invalid_proactive_result');\nconst body=typeof value.body==='string'?value.body.trim():'';\nif(!body||body.length>280||/(https?:\\/\\/|\\b(pago|pagar|precio|descuento|oferta|checkout)\\b)/i.test(body)) return reject('invalid_proactive_body');\nreturn [{json:{followup_id,result:'SEND',body}}];"
+        "mode": "runOnceForEachItem",
+        "jsCode": "const context=$('Build Follow-up Context').item.json;\nconst followup_id=context.followup_id;\nconst reject=reason=>({json:{followup_id,result:'SKIP',validation_reason:reason}});\nif(!followup_id) throw new Error('PROACTIVE_CONTEXT_INVALID');\nif(context.force_skip) return reject(context.force_skip);\nconst own=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.getOwnPropertySymbols(value).length===0&&Object.getOwnPropertyNames(value).length===keys.length&&keys.every(key=>Object.prototype.hasOwnProperty.call(value,key));\nconst raw=$json;\nlet text=null;\nif(typeof raw.output==='string') text=raw.output;\nelse if(Array.isArray(raw.output)) {\n  const texts=raw.output\n    .filter(item=>item&&item.type==='message'&&item.status==='completed'&&item.role==='assistant'&&Array.isArray(item.content))\n    .flatMap(item=>item.content.filter(part=>part&&part.type==='output_text'&&typeof part.text==='string').map(part=>part.text));\n  if(texts.length===1) text=texts[0];\n}\nif(typeof text!=='string'||!text.trim()) return reject('invalid_or_ambiguous_openai_response');\nlet value;\ntry { value=JSON.parse(text); } catch { return reject('invalid_proactive_json'); }\nif(!own(value,['result'])&&!own(value,['result','body'])) return reject('invalid_proactive_shape');\nif(value.result==='SKIP'&&own(value,['result'])) return {json:{followup_id,result:'SKIP'}};\nif(value.result!=='SEND'||!own(value,['result','body'])) return reject('invalid_proactive_result');\nconst body=typeof value.body==='string'?value.body.trim():'';\nif(!body||body.length>280||/(https?:\\/\\/|\\b(pago|pagar|precio|descuento|oferta|checkout)\\b)/i.test(body)) return reject('invalid_proactive_body');\nreturn {json:{followup_id,result:'SEND',body}};"
       }
     },
     {
@@ -312,7 +316,8 @@
       ],
       "id": "98000000-0000-4000-8000-000000000014",
       "parameters": {
-        "jsCode": "const row=$input.first().json;if(row.delivery_status!=='accepted')throw new Error('TICKET_98_TWILIO_RECONCILIATION_REQUIRED');return $input.all();"
+        "mode": "runOnceForEachItem",
+        "jsCode": "if($json.delivery_status!=='accepted')throw new Error('TICKET_98_TWILIO_RECONCILIATION_REQUIRED');return {json:$json};"
       }
     }
   ],
