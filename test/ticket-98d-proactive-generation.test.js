@@ -9,10 +9,10 @@ const validator = node('Validate Proactive Result').parameters.jsCode;
 
 function validate(raw) {
   return vm.runInNewContext('(() => {\n' + validator + '\n})()', {
-    $input: { first: () => ({ json: raw }) },
+    $json: raw,
     $: name => {
       assert.equal(name, 'Build Follow-up Context');
-      return { item: { json: { followup_id: 'followup-98d' } } };
+      return { item: { json: { followup_id: 'followup-98d', force_skip: null } } };
     },
     JSON, Object, Array, String, Symbol,
   });
