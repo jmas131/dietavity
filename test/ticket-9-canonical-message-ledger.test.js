@@ -165,7 +165,11 @@ test('every Twilio customer send has a durable reservation and delivery update',
     }
     const reserveSql = nodes.get(reservationName).parameters.query;
     if (reservationName === 'Reserve V4 Reply With Memory') {
-      assert.match(reserveSql, /reserve_conversation_v4_reply_with_memory/, send.name);
+      assert.match(
+        reserveSql,
+        /reserve_conversation_v4_reply_with_(?:memory|proactive_eligibility)/,
+        send.name,
+      );
     } else {
       assert.match(reserveSql, /ON CONFLICT \(idempotency_key\)[\s\S]*DO NOTHING/, send.name);
       assert.match(reserveSql, /delivery_status[\s\S]*'pending'/, send.name);
