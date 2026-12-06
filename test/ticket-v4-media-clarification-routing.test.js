@@ -29,12 +29,15 @@ test('V4 acquired turns enter the claim-owned media boundary before V4', () => {
   assert.deepEqual(outputs('Route Media Enrichment', 0), ['Get V4 Conversation Context']);
   assert.deepEqual(outputs('Route Media Enrichment', 1), ['Get V4 Conversation Context']);
   assert.deepEqual(outputs('Route Media Enrichment', 2), ['Call Media Enrichment']);
-  assert.deepEqual(outputs('Route Media Enrichment', 3), ['Prepare Log Data Message Without Text']);
+  // Non-security fallback reuses the combined-turn text gate. This keeps a
+  // pure media turn on clarification while allowing an accompanying text turn
+  // to use V4 without claiming its attachment was understood.
+  assert.deepEqual(outputs('Route Media Enrichment', 3), ['IF Media Without Text']);
   assert.deepEqual(outputs('Call Media Enrichment'), ['Classify Media Enrichment Result']);
   assert.deepEqual(outputs('Classify Media Enrichment Result'), ['Route Media Enrichment Result']);
   assert.deepEqual(outputs('Route Media Enrichment Result', 0), ['Persist Media Enrichment']);
   assert.deepEqual(outputs('Route Media Enrichment Result', 1), ['Record Media Retrieval Authorization Incident']);
-  assert.deepEqual(outputs('Route Media Enrichment Result', 2), ['Prepare Log Data Message Without Text']);
+  assert.deepEqual(outputs('Route Media Enrichment Result', 2), ['IF Media Without Text']);
   assert.deepEqual(outputs('Record Media Retrieval Authorization Incident'), ['Fail Closed Media Retrieval Authorization']);
   assert.deepEqual(outputs('Persist Media Enrichment'), ['Get V4 Conversation Context']);
   assert.deepEqual(outputs('IF Media Without Text', 0), ['Prepare Log Data Message Without Text']);
@@ -46,6 +49,8 @@ test('V4 acquired turns enter the claim-owned media boundary before V4', () => {
   for (const body of [null, '', '   ']) {
     assert.equal(mediaOnly({ metadata: { num_media: 1 }, body, combined_body: body }), true);
   }
+  assert.equal(mediaOnly({ metadata: { num_media: 2 }, body: null,
+    combined_body: 'Vine a comer a un restaurante' }), false);
 });
 
 test('textual turns retain V4 and media reservations are duplicate-safe', () => {
@@ -75,4 +80,5 @@ test('textual turns retain V4 and media reservations are duplicate-safe', () => 
   assert.match(node('Record Media Retrieval Authorization Incident').parameters.query, /enrichment_model_unavailable/);
   assert.match(node('Fail Closed Media Retrieval Authorization').parameters.jsCode, /TICKET_96B_MEDIA_OPERATOR_REQUIRED/);
   assert.match(node('Persist Media Enrichment').parameters.options.queryReplacement, /enrichment: \$json\.enrichment/);
+  assert.match(node('Build V4 Conversation Engine Request').parameters.jsCode, /media_context: enrichment && enrichment\.status === 'complete'/);
 });

@@ -9009,7 +9009,7 @@
         ],
         [
           {
-            "node": "Prepare Log Data Message Without Text",
+            "node": "IF Media Without Text",
             "type": "main",
             "index": 0
           }
@@ -9034,7 +9034,7 @@
         ],
         [
           {
-            "node": "Prepare Log Data Message Without Text",
+            "node": "IF Media Without Text",
             "type": "main",
             "index": 0
           }
