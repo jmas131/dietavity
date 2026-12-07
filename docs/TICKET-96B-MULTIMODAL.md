@@ -2,6 +2,19 @@
 
 ## Environment and security controls
 
+## Public-image release controls
+
+`DIETAVITY_MEDIA_IMAGES_ENABLED` is the master image kill switch.  Public
+images require it and `DIETAVITY_MEDIA_IMAGES_PUBLIC_ENABLED` to both be true.
+When public access is false, only the existing protected test allowlist may
+exercise images.  Voice remains controlled exclusively by
+`DIETAVITY_MEDIA_AUDIO_ENABLED` and must remain false for this release.
+
+The public-image admission RPC limits accepted image attempts to five per
+sender in a rolling 24 hours, two concurrent jobs, and 100 per UTC day.  It
+uses the claimed canonical inbound ledger row; limit exhaustion falls back
+without contacting Twilio Media or OpenAI.
+
 Set no feature flag in production until the activation checks below are complete. Sandbox needs:
 
 - `DIETAVITY_MEDIA_IMAGES_ENABLED=true` to enable JPEG, PNG, and WebP images.

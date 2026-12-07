@@ -19,7 +19,7 @@ const { createConversationEngineHandler, secretMatches } = require('./lib/conver
 const { createConversationEngineV4 } = require('./lib/conversation-engine-v4/service');
 const { createPrimaryConversationLlmClient } = require('./lib/conversation-engine-v4/llm-client');
 const { createConversationEngineV4Handler } = require('./lib/conversation-engine-v4/internal-route');
-const { createMediaEnricher, terminateEoslessAudioDecoders, MediaEnrichmentError, mediaTestAllowlist, mediaEnrichmentRequest, safeRedirectDestinationDiagnostic, safeRedirectStatusDiagnostic, safeCdnTransportClass, safeAudioAttachmentDiagnostic, safeOggRejectionStage } = require('./lib/media-enrichment');
+const { createMediaEnricher, terminateEoslessAudioDecoders, MediaEnrichmentError, mediaTestAllowlist, mediaEnrichmentRequest, publicImagesEnabled, safeRedirectDestinationDiagnostic, safeRedirectStatusDiagnostic, safeCdnTransportClass, safeAudioAttachmentDiagnostic, safeOggRejectionStage } = require('./lib/media-enrichment');
 
 const app = express();
 
@@ -84,17 +84,43 @@ function safeMediaOperatorDiagnostic(error) {
   }
   return result;
 }
-function createMediaEnrichmentHandler({ enricher = mediaEnricher, secret = process.env.DIETAVITY_CONVERSATION_ENGINE_SECRET, allowlistProvider = mediaTestAllowlist } = {}) {
+async function admitMediaEnrichment(request) {
+  const { data, error } = await supabase.rpc('admit_media_image_enrichment', {
+    p: { inbound_message_id: request.inbound_message_id, processing_owner: request.processing_owner,
+      sender: request.sender, attachment: request.attachment }
+  });
+  if (error || !data || typeof data !== 'object' || !['admitted', 'complete', 'limited', 'busy'].includes(data.outcome)) {
+    throw new MediaEnrichmentError('media_unavailable', true, 'media_admission_unavailable');
+  }
+  return data;
+}
+async function finalizeMediaAdmission(request, outcome) {
+  const { error } = await supabase.rpc('finalize_media_image_admission', {
+    p: { inbound_message_id: request.inbound_message_id, processing_owner: request.processing_owner, outcome }
+  });
+  if (error) throw new MediaEnrichmentError('media_unavailable', true, 'media_admission_finalize_unavailable');
+}
+function createMediaEnrichmentHandler({ enricher = mediaEnricher, secret = process.env.DIETAVITY_CONVERSATION_ENGINE_SECRET, allowlistProvider = mediaTestAllowlist, admissionProvider = admitMediaEnrichment, finalizer = finalizeMediaAdmission, publicImagesProvider = publicImagesEnabled } = {}) {
   return async (req, res) => {
     if (!secretMatches(req.get('x-dietavity-conversation-engine-secret'), secret)) return res.status(401).json({ error: 'unauthorized' });
     const request = mediaEnrichmentRequest(req.body);
-    // A missing, malformed, or empty allowlist is deliberately equivalent to
-    // a denied sender. Do not expose configuration or identity information.
-    if (!request || !allowlistProvider()?.has(request.sender)) {
+    const imageMaster = String(process.env.DIETAVITY_MEDIA_IMAGES_ENABLED || '').toLowerCase() === 'true';
+    const audioMaster = String(process.env.DIETAVITY_MEDIA_AUDIO_ENABLED || '').toLowerCase() === 'true';
+    const publicImages = imageMaster && publicImagesProvider();
+    // The image master flag remains an unconditional kill switch. Staff can
+    // test only while it is on and public image access is separately off.
+    if (!request || (!publicImages && !allowlistProvider()?.has(request.sender)) || (!imageMaster && !audioMaster)) {
       return res.status(200).json({ outcome: 'fallback', code: 'media_not_authorized' });
     }
+    let admission;
+    try { admission = await admissionProvider(request); }
+    catch (error) { return res.status(503).json({ outcome: 'retry', code: 'media_unavailable', diagnostic: 'media_admission_unavailable' }); }
+    if (admission.outcome === 'complete') return res.status(200).json(admission.enrichment);
+    if (admission.outcome === 'limited' || admission.outcome === 'busy') return res.status(200).json({ outcome: 'fallback', code: admission.code });
     try { return res.status(200).json(await enricher.enrich(request.attachment)); }
     catch (error) {
+    try { await finalizer(request, error instanceof MediaEnrichmentError && error.transient ? 'retryable' : 'failed'); }
+    catch (finalizeError) { return res.status(503).json({ outcome: 'retry', code: 'media_unavailable', diagnostic: 'media_admission_finalize_unavailable' }); }
     // Provider credential and configured-model failures are operator incidents,
     // not statements about the customer's attachment. The canonical workflow
     // persists a terminal reconciliation record and invokes its error path.
