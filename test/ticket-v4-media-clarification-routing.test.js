@@ -49,6 +49,8 @@ test('V4 acquired turns enter the claim-owned media boundary before V4', () => {
   for (const body of [null, '', '   ']) {
     assert.equal(mediaOnly({ metadata: { num_media: 1 }, body, combined_body: body }), true);
   }
+  assert.equal(mediaOnly({ metadata: { num_media: 0, turn_media_count: 1 }, body: null,
+    combined_body: '' }), true);
   assert.equal(mediaOnly({ metadata: { num_media: 2 }, body: null,
     combined_body: 'Vine a comer a un restaurante' }), false);
 });
