@@ -1,10 +1,10 @@
 BEGIN;
 
--- A reservation is made before any provider request.  The canonical inbound
--- ledger remains the only durable admission/rate-limit store.
-CREATE INDEX IF NOT EXISTS messages_media_admission_idx
-  ON public.messages ("timestamp", session_id)
-  WHERE direction = 'inbound' AND metadata ? 'media_enrichment';
+-- A reservation is made before any provider request. The canonical inbound
+-- ledger remains the only durable admission/rate-limit store. `admitted_at`
+-- is a JSON timestamp and cannot be used in a btree expression index because
+-- PostgreSQL's text-to-timestamptz cast is not immutable. The bounded limits
+-- keep these small admission scans safe without a misleading timestamp index.
 
 CREATE OR REPLACE FUNCTION public.admit_media_image_enrichment(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
@@ -29,10 +29,10 @@ BEGIN
     RETURN jsonb_build_object('outcome','busy','code','media_capacity_limited');
   END IF;
   SELECT count(*) INTO sender_count FROM public.messages m WHERE m.direction='inbound' AND m.session_id=inbound.session_id
-    AND m.timestamp >= now()-interval '24 hours' AND m.metadata->'media_enrichment'->>'admitted_at' IS NOT NULL;
+    AND (m.metadata->'media_enrichment'->>'admitted_at')::timestamptz >= now()-interval '24 hours';
   IF sender_count >= 5 THEN RETURN jsonb_build_object('outcome','limited','code','media_sender_limit'); END IF;
-  SELECT count(*) INTO day_count FROM public.messages m WHERE m.direction='inbound' AND m.timestamp >= date_trunc('day', now() AT TIME ZONE 'UTC')
-    AND m.metadata->'media_enrichment'->>'admitted_at' IS NOT NULL;
+  SELECT count(*) INTO day_count FROM public.messages m WHERE m.direction='inbound'
+    AND (m.metadata->'media_enrichment'->>'admitted_at')::timestamptz >= (date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC');
   IF day_count >= 100 THEN RETURN jsonb_build_object('outcome','limited','code','media_daily_limit'); END IF;
   SELECT count(*) INTO active_count FROM public.messages m WHERE m.direction='inbound'
     AND m.metadata->'media_enrichment'->>'status'='reserved' AND (m.metadata->'media_enrichment'->>'lease_until')::timestamptz > now();
