@@ -8,6 +8,7 @@ const test = require('node:test');
 // Supabase client construction from reaching external services in this test.
 process.env.SUPABASE_URL = process.env.SUPABASE_URL || 'http://127.0.0.1:54321';
 process.env.SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || 'test-key';
+process.env.DIETAVITY_MEDIA_IMAGES_ENABLED = 'true';
 const app = require('../server');
 const { MediaEnrichmentError } = require('../lib/media-enrichment');
 const sharedSecret = 's'.repeat(32);
@@ -19,7 +20,14 @@ const attachment = {
   ordinal: 0,
 };
 
-async function invoke(handler, payload = { attachment, sender }) {
+const claim = { inbound_message_id: '00000000-0000-4000-8000-000000000001', processing_owner: 'ticket-96b-test' };
+const originalCreate = app.createMediaEnrichmentHandler;
+app.createMediaEnrichmentHandler = options => originalCreate({
+  ...options,
+  admissionProvider: options?.admissionProvider || (async () => ({ outcome: 'admitted' })),
+  finalizer: options?.finalizer || (async () => undefined),
+});
+async function invoke(handler, payload = { attachment, sender, ...claim }) {
   let status; let response;
   await handler({ get: name => name === 'x-dietavity-conversation-engine-secret' ? sharedSecret : undefined, body: payload }, {
     status(value) { status = value; return this; },

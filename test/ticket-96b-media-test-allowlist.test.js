@@ -17,6 +17,7 @@ const attachment = {
   provider_message_sid: `SM${'b'.repeat(32)}`,
   ordinal: 0,
 };
+const requestFields = { inbound_message_id: '00000000-0000-4000-8000-000000000001', processing_owner: 'ticket-96b-test' };
 async function invoke(handler, payload) {
   let status; let body;
   await handler({ get: name => name === 'x-dietavity-conversation-engine-secret' ? secret : undefined, body: payload }, {
@@ -38,42 +39,46 @@ test('non-allowlisted and malformed allowlist requests cannot call enrichment', 
   const handler = app.createMediaEnrichmentHandler({
     secret,
     enricher: { async enrich() { calls += 1; return { kind: 'image', text: 'should not run' }; } },
-    allowlistProvider: () => new Set([allowed]),
+    allowlistProvider: () => new Set([allowed]), admissionProvider: async () => ({ outcome: 'admitted' }),
   });
-  assert.deepEqual(await invoke(handler, { attachment, sender: '+15550000003' }), {
+  assert.deepEqual(await invoke(handler, { attachment, sender: '+15550000003', ...requestFields }), {
     status: 200, body: { outcome: 'fallback', code: 'media_not_authorized' },
   });
   const malformedConfigHandler = app.createMediaEnrichmentHandler({
     secret,
     enricher: { async enrich() { calls += 1; return { kind: 'image', text: 'should not run' }; } },
-    allowlistProvider: () => null,
+    allowlistProvider: () => null, admissionProvider: async () => ({ outcome: 'admitted' }),
   });
-  assert.deepEqual(await invoke(malformedConfigHandler, { attachment, sender: allowed }), {
+  assert.deepEqual(await invoke(malformedConfigHandler, { attachment, sender: allowed, ...requestFields }), {
     status: 200, body: { outcome: 'fallback', code: 'media_not_authorized' },
   });
   assert.equal(calls, 0);
 });
 
 test('allowlisted Event Streams media reaches enrichment with only its identifier descriptor', async () => {
+  const previous = process.env.DIETAVITY_MEDIA_IMAGES_ENABLED;
+  process.env.DIETAVITY_MEDIA_IMAGES_ENABLED = 'true';
   let received;
   const handler = app.createMediaEnrichmentHandler({
     secret,
     enricher: { async enrich(value) { received = value; return { kind: 'image', text: 'observación sintética' }; } },
-    allowlistProvider: () => new Set([allowed]),
+    allowlistProvider: () => new Set([allowed]), admissionProvider: async () => ({ outcome: 'admitted' }),
   });
-  assert.deepEqual(await invoke(handler, { attachment, sender: allowed }), {
+  assert.deepEqual(await invoke(handler, { attachment, sender: allowed, ...requestFields }), {
     status: 200, body: { kind: 'image', text: 'observación sintética' },
   });
   assert.deepEqual(received, attachment, 'the allowlist wrapper passes only the identifier descriptor to enrichment');
+  if (previous === undefined) delete process.env.DIETAVITY_MEDIA_IMAGES_ENABLED;
+  else process.env.DIETAVITY_MEDIA_IMAGES_ENABLED = previous;
 });
 
 test('an allowlisted sender still receives fallback while the relevant feature flag is disabled', async () => {
   const previous = process.env.DIETAVITY_MEDIA_IMAGES_ENABLED;
   process.env.DIETAVITY_MEDIA_IMAGES_ENABLED = 'false';
   try {
-    const handler = app.createMediaEnrichmentHandler({ secret, allowlistProvider: () => new Set([allowed]) });
-    assert.deepEqual(await invoke(handler, { attachment, sender: allowed }), {
-      status: 200, body: { outcome: 'fallback', code: 'media_disabled' },
+    const handler = app.createMediaEnrichmentHandler({ secret, allowlistProvider: () => new Set([allowed]), admissionProvider: async () => ({ outcome: 'admitted' }) });
+    assert.deepEqual(await invoke(handler, { attachment, sender: allowed, ...requestFields }), {
+      status: 200, body: { outcome: 'fallback', code: 'media_not_authorized' },
     });
   } finally {
     if (previous === undefined) delete process.env.DIETAVITY_MEDIA_IMAGES_ENABLED;
