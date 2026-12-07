@@ -6078,7 +6078,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ attachment: $('Claim Next Session Inbound').item.json.metadata.media_attachment, sender: $('Claim Next Session Inbound').item.json.session_id, inbound_message_id: $('Claim Next Session Inbound').item.json.metadata.media_source_message_id, processing_owner: $execution.id }) }}",
         "options": {
-          "timeout": 30000,
+          "timeout": 70000,
           "response": {
             "response": {
               "neverError": true,

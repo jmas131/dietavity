@@ -26,10 +26,12 @@ Set no feature flag in production until the activation checks below are complete
 - `OPENAI_API_KEY`, `MEDIA_VISION_MODEL` (default `gpt-4.1-mini`) and `MEDIA_TRANSCRIPTION_MODEL` (default `gpt-4o-mini-transcribe`).
 - Existing `DIETAVITY_CONVERSATION_ENGINE_SECRET`, shared only by n8n and Express.
 - `DIETAVITY_MEDIA_TEST_WHATSAPP_ALLOWLIST`: a protected Express-only JSON
-  array of exact, plain E.164 test sender identities. It is required even when
-  a media feature flag is enabled. Missing, malformed, empty, duplicate, or
-  non-E.164 values deny media enrichment for every sender. Never add this
-  value to workflow JSON, logs, credentials, or a response body.
+  array of exact, plain E.164 staff sender identities. It is required for
+  staff-only testing while `DIETAVITY_MEDIA_IMAGES_PUBLIC_ENABLED=false`.
+  Missing, malformed, empty, duplicate, or non-E.164 values deny all
+  staff-only media enrichment. It does not constrain public images after both
+  image flags are enabled. Never add this value to workflow JSON, logs,
+  credentials, or a response body.
 
 Keep both media flags unset or `false` for rollback. Pruning does not make
 execution history safe by itself: n8n handles only the identifier-only Event
@@ -101,10 +103,11 @@ delivery.
    internal authentication and that the server-side Twilio credentials are
    present without displaying them.
 4. Apply `20261118_ticket_96b_media_enrichment.sql`, then
-   `20261123_ticket_96b_event_streams_media_metadata.sql`, through the
-   approved production migration procedure. The second migration preserves
-   legacy pending descriptors while accepting identifier-only Event Streams
-   descriptors; neither creates binary storage.
+   `20261123_ticket_96b_event_streams_media_metadata.sql`, then
+   `20261206_ticket_96b_public_image_admission.sql` through the approved
+   production migration procedure. The last migration provides the canonical
+   atomic admission/finalization RPCs and is additive; none creates binary
+   storage.
 5. In the existing Sales Engine workflow ID, add the reviewed media nodes while
    preserving the 96I gate, canonical reservation, FIFO claim, existing
    credentials, and the one active trigger. Do not use workflow import as an
@@ -134,9 +137,10 @@ not a general media launch.
    media flags `false` and restart only Express so the new configuration is
    loaded.
 3. Apply `20261118_ticket_96b_media_enrichment.sql`, then
-   `20261123_ticket_96b_event_streams_media_metadata.sql`, through the
-   approved production migration procedure. Both are additive; do not apply
-   them through n8n or expose their function to browser roles.
+   `20261123_ticket_96b_event_streams_media_metadata.sql`, then
+   `20261206_ticket_96b_public_image_admission.sql` through the approved
+   production migration procedure. All are additive; do not apply them through
+   n8n or expose their functions to browser roles.
 4. Verify the private n8n-to-Express media route rejects a missing/wrong shared
    secret, accepts the configured header, and has server-side Twilio Media API
    credentials plus the exact `TWILIO_ACCOUNT_SID`. Express must retrieve the
@@ -174,3 +178,47 @@ If the workflow graph needs rollback, restore the backed-up graph in the same
 workflow ID while retaining the Ticket 96I recipient gate. Verify exactly one
 active Event Streams subscription. The media migration is additive and should
 remain applied; do not roll it back manually.
+
+## P3 private-route and timeout preflight
+
+The media route in
+`deployment/nginx/ticket76-conversation-engine-private.conf.template` is not
+ready to copy directly until production topology is verified. It requires the
+deployment-only file
+`/etc/nginx/dietavity/internal-media-enrichment-trusted-source.conf`, containing
+only the exact verified n8n source-address `allow` rule followed by `deny all`.
+That file is intentionally absent from the repository: a missing file fails
+`nginx -t`, rather than silently trusting the historical `172.18.0.2` address.
+
+Before an operator installs the route, record non-secret evidence for all of
+the following:
+
+1. `docker inspect` shows the current n8n container's actual network and IPv4
+   address, and the Nginx listener address is the matching bridge gateway.
+   The container must be attached only to the expected production bridge.
+2. The generated include has exactly one `allow <that-address>;` and `deny
+   all;`; no subnet, wildcard, or historical address is acceptable.
+3. `nginx -t` succeeds with the generated include. A request from the n8n
+   container without/wrong internal header returns `401`; one with the existing
+   credential reaches Express. A host/public request is denied before Express.
+4. The live PM2 listener remains loopback-only on `127.0.0.1:3000`; no other
+   Nginx virtual host exposes the internal listener.
+
+The bounded backend time envelope is: Twilio metadata lookup 15 seconds,
+media download 15 seconds per permitted hop, and OpenAI vision/transcription
+20 seconds. A validated CDN redirect can therefore make the sequential backend
+budget 65 seconds. The media Nginx route uses 65-second send/read timeouts and
+the n8n call uses 70 seconds. Nginx timeouts are inactivity limits rather than
+an absolute request deadline, so the five-second n8n margin only protects the
+normal bounded case; provider timeout results remain retryable and the P1
+reservation prevents concurrent duplicate enrichment. Confirm the live Nginx,
+n8n, PM2, and any load-balancer request limits are not lower than this envelope
+before release. Node's local defaults (300-second request timeout and no socket
+timeout) do not substitute for that production verification.
+
+For staged activation, deploy code, migration, private route, and the updated
+workflow with all three media flags false. Verify staff-only images with master
+true/public false and the protected staff allowlist. Only after canonical
+single-enrichment/single-outbound evidence, set the public image flag true;
+leave `DIETAVITY_MEDIA_AUDIO_ENABLED=false`. Roll back public access by setting
+the public image flag false; use the master image flag for an emergency stop.
