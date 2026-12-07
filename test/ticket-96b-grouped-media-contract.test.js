@@ -36,6 +36,8 @@ test('claimed grouped turns carry one stable media descriptor only for exactly o
     /FILTER \(WHERE COALESCE\(NULLIF\(metadata->>'num_media', ''\)::integer, 0\) = 1\)/);
   assert.match(claim.parameters.query,
     /SUM\(COALESCE\(NULLIF\(metadata->>'num_media', ''\)::integer, 0\)\) AS turn_media_count/);
+  assert.match(claim.parameters.query,
+    /CASE WHEN SUM\(COALESCE\(NULLIF\(metadata->>'num_media', ''\)::integer, 0\)\) = 1 THEN/);
 });
 
 test('media workflow uses the media-bearing member while keeping the anchor responsible for the reply', () => {
