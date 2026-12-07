@@ -7,23 +7,26 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
+const { createDisposableDatabase, local } = require('../test-support/disposable-postgres-database');
 
-const url = process.env.LOCAL_SUPABASE_DB_URL;
+const baseUrl = process.env.LOCAL_SUPABASE_DB_URL;
+let url = baseUrl;
 const psql = process.env.PSQL_BIN || '/opt/homebrew/opt/libpq/bin/psql';
 const root = path.join(__dirname, '..');
 const migrations = [
   path.join(root, 'database/migrations/20261118_ticket_96b_media_enrichment.sql'),
   path.join(root, 'database/migrations/20261123_ticket_96b_event_streams_media_metadata.sql'),
 ];
-const local = value => /^postgres(?:ql)?:\/\/[^@]+@(?:127\.0\.0\.1|localhost)(?::\d+)?\//.test(value || '');
 
 function run(sql) {
   const result = spawnSync(psql, [url, '-X', '-v', 'ON_ERROR_STOP=1'], { input: sql, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
 }
 
-test('Ticket 96B persists Event Streams descriptors and retains legacy recovery compatibility', { skip: !url ? 'LOCAL_SUPABASE_DB_URL is required' : false }, () => {
-  assert.equal(local(url), true, 'refuses non-loopback database URL');
+test('Ticket 96B persists Event Streams descriptors and retains legacy recovery compatibility', { skip: !baseUrl ? 'LOCAL_SUPABASE_DB_URL is required' : false }, async () => {
+  assert.equal(local(baseUrl), true, 'refuses non-loopback database URL');
+  const database = await createDisposableDatabase(baseUrl, 'event_streams'); url = database.url;
+  try {
   for (const migration of migrations) assert.equal(fs.existsSync(migration), true);
   run(`
     DROP FUNCTION IF EXISTS public.persist_media_enrichment(jsonb) CASCADE;
@@ -56,4 +59,5 @@ test('Ticket 96B persists Event Streams descriptors and retains legacy recovery 
       IF (SELECT metadata->'media_enrichment'->>'kind' FROM public.messages WHERE id='10000000-0000-4000-8000-000000000002') <> 'audio' THEN RAISE EXCEPTION 'legacy descriptor recovery regressed'; END IF;
     END $$;
   `);
+  } finally { await database.drop(); }
 });

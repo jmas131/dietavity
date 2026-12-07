@@ -8,9 +8,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const { Client } = require('pg');
+const { createDisposableDatabase, local } = require('../test-support/disposable-postgres-database');
 const ordering = require('../lib/session-ordering');
 
-const url = process.env.LOCAL_SUPABASE_DB_URL;
+const baseUrl = process.env.LOCAL_SUPABASE_DB_URL;
+let url = baseUrl;
 const psql = process.env.PSQL_BIN || '/opt/homebrew/opt/libpq/bin/psql';
 const root = path.join(__dirname, '..');
 const p1 = path.join(root, 'database/migrations/20261206_ticket_96b_public_image_admission.sql');
@@ -20,7 +22,6 @@ const ticket98h = path.join(root, 'database/migrations/20261206_ticket_98h_mixed
 const workflow = JSON.parse(fs.readFileSync(path.join(root,
   'n8n/Dietavity Sales Engine (Ticket 10).json'), 'utf8'));
 const contextSql = workflow.nodes.find(node => node.name === 'Get V4 Conversation Context').parameters.query;
-const local = value => /^postgres(?:ql)?:\/\/[^@/]+@(?:127\.0\.0\.1|localhost)(?::\d+)?\//.test(value || '');
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const sid = n => `SM${String(n).padStart(32, 'a')}`;
 
@@ -132,8 +133,10 @@ function reservation(anchor, session, owner) {
 }
 
 test('P2B grouped image turns preserve media member ownership, V4 context, and anchor-only replies',
-  { skip: !url ? 'LOCAL_SUPABASE_DB_URL is required' : false }, async () => {
-    assert.equal(local(url), true, 'refuses non-loopback database URL');
+  { skip: !baseUrl ? 'LOCAL_SUPABASE_DB_URL is required' : false }, async () => {
+    assert.equal(local(baseUrl), true, 'refuses non-loopback database URL');
+    const database = await createDisposableDatabase(baseUrl, 'grouped_media'); url = database.url;
+    try {
     setup();
     await withDb(async db => {
       const owner = 'owner-p2b';
@@ -210,4 +213,5 @@ test('P2B grouped image turns preserve media member ownership, V4 context, and a
       await db.query("UPDATE public.messages SET processing_lease_until=now()-interval '1 second' WHERE id=$1", [id(601)]);
       await assert.rejects(() => persist(db, id(601), owner), /TICKET_96B_ENRICHMENT_STALE_OR_CONFLICT/);
     });
+    } finally { await database.drop(); }
   });

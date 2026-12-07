@@ -1,7 +1,9 @@
 'use strict';
 const assert=require('node:assert/strict'); const {spawnSync}=require('node:child_process'); const {Client}=require('pg'); const path=require('node:path'); const test=require('node:test');
-const url=process.env.LOCAL_SUPABASE_DB_URL; const migration=path.join(__dirname,'..','database','migrations','20261206_ticket_96b_public_image_admission.sql');
-const local=value=>/^postgres(?:ql)?:\/\/[^@/]+@(?:127\.0\.0\.1|localhost)(?::\d+)?\//.test(value||'');
+const {createDisposableDatabase,local}=require('../test-support/disposable-postgres-database');
+const baseUrl=process.env.LOCAL_SUPABASE_DB_URL; let url=baseUrl; const migration=path.join(__dirname,'..','database','migrations','20261206_ticket_96b_public_image_admission.sql');
+let databasePromise; async function database(){if(!databasePromise) databasePromise=createDisposableDatabase(baseUrl,'admission').then(value=>(url=value.url,value)); return databasePromise;}
+test.after(async()=>{if(databasePromise) await (await databasePromise).drop();});
 function run(sql){const r=spawnSync('psql',[url,'-v','ON_ERROR_STOP=1'],{input:sql,encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout;}
 const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`; const sid=n=>`SM${String(n).padStart(32,'a')}`;
 const payload=(n,sender='+15550000002')=>JSON.stringify({inbound_message_id:id(n),processing_owner:'owner',sender,attachment:{account_sid:`AC${'a'.repeat(32)}`,provider_message_sid:sid(n),ordinal:0}}).replaceAll("'","''");
@@ -9,8 +11,8 @@ function setup(){run(`DO $$BEGIN CREATE ROLE anon; EXCEPTION WHEN duplicate_obje
 function seed(n,sender='+15550000002',at='now()'){run(`INSERT INTO public.messages(id,direction,session_id,provider_message_sid,metadata,processing_owner,processing_lease_until,timestamp) VALUES('${id(n)}','inbound','${sender}','${sid(n)}',jsonb_build_object('attachments',jsonb_build_array(jsonb_build_object('account_sid','AC${'a'.repeat(32)}','provider_message_sid','${sid(n)}','ordinal',0))),'owner',now()+interval '15 minutes',${at});`);}
 function finalize(n,outcome='retryable'){run(`SELECT public.finalize_media_image_admission('{"inbound_message_id":"${id(n)}","processing_owner":"owner","outcome":"${outcome}"}'::jsonb);`);}
 function expireReservation(n){run(`UPDATE public.messages SET metadata=metadata||jsonb_build_object('media_enrichment',jsonb_build_object('status','reserved','admitted_at',metadata->'media_enrichment'->>'admitted_at','lease_until',now()-interval '1 second','owner','owner')) WHERE id='${id(n)}';`);}
-test('public image admission is atomic, leased, quota-bounded and idempotent',{skip:!url?'LOCAL_SUPABASE_DB_URL is required':false},()=>{
- assert.equal(local(url),true,'refuses non-loopback database URL');
+test('public image admission is atomic, leased, quota-bounded and idempotent',{skip:!baseUrl?'LOCAL_SUPABASE_DB_URL is required':false},async()=>{
+ assert.equal(local(baseUrl),true,'refuses non-loopback database URL'); await database();
  setup(); for(let n=1;n<=102;n++)seed(n);
  assert.match(run(`SELECT public.admit_media_image_enrichment('${payload(1)}'::jsonb);`),/admitted/);
  assert.match(run(`SELECT public.admit_media_image_enrichment('${payload(1)}'::jsonb);`),/media_capacity_limited/);
@@ -19,8 +21,8 @@ test('public image admission is atomic, leased, quota-bounded and idempotent',{s
  assert.match(run(`SELECT public.admit_media_image_enrichment('${payload(6)}'::jsonb);`),/media_sender_limit/);
  assert.throws(()=>run(`UPDATE public.messages SET processing_lease_until=now()-interval '1 second' WHERE id='${id(7)}'; SELECT public.admit_media_image_enrichment('${payload(7)}'::jsonb);`));
 });
-test('admission quotas use admitted_at for delayed, terminal, expired and UTC-boundary work',{skip:!url?'LOCAL_SUPABASE_DB_URL is required':false},()=>{
- assert.equal(local(url),true,'refuses non-loopback database URL'); setup();
+test('admission quotas use admitted_at for delayed, terminal, expired and UTC-boundary work',{skip:!baseUrl?'LOCAL_SUPABASE_DB_URL is required':false},async()=>{
+ assert.equal(local(baseUrl),true,'refuses non-loopback database URL'); await database(); setup();
  for(let n=1;n<=6;n++)seed(n,'+15550000002',"now()-interval '2 days'");
  for(let n=1;n<=5;n++){
   assert.match(run(`SELECT public.admit_media_image_enrichment('${payload(n)}'::jsonb);`),/admitted/);
@@ -38,8 +40,8 @@ test('admission quotas use admitted_at for delayed, terminal, expired and UTC-bo
  setup(); for(let n=1;n<=100;n++){const sender=`+1555000${String(n).padStart(7,'0')}`; seed(n,sender); run(`UPDATE public.messages SET metadata=metadata||jsonb_build_object('media_enrichment',jsonb_build_object('status','retryable','admitted_at',(date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')-interval '1 second')) WHERE id='${id(n)}';`);}
  seed(101,'+15559999999'); assert.match(run(`SELECT public.admit_media_image_enrichment('${payload(101,'+15559999999')}'::jsonb);`),/admitted/);
 });
-test('sender and global quotas are atomic at admission boundaries',{skip:!url?'LOCAL_SUPABASE_DB_URL is required':false},async()=>{
- assert.equal(local(url),true,'refuses non-loopback database URL'); setup();
+test('sender and global quotas are atomic at admission boundaries',{skip:!baseUrl?'LOCAL_SUPABASE_DB_URL is required':false},async()=>{
+ assert.equal(local(baseUrl),true,'refuses non-loopback database URL'); await database(); setup();
  for(let n=1;n<=98;n++){const sender=`+1555000${String(n).padStart(7,'0')}`; seed(n,sender); run(`UPDATE public.messages SET metadata=metadata||jsonb_build_object('media_enrichment',jsonb_build_object('status','retryable','admitted_at',now())) WHERE id='${id(n)}';`);}
  for(let n=99;n<=101;n++)seed(n,`+1555000${String(n).padStart(7,'0')}`,"now()-interval '2 days'");
  const admit=async n=>{const sender=`+1555000${String(n).padStart(7,'0')}`;const c=new Client({connectionString:url});await c.connect();try{return (await c.query('SELECT public.admit_media_image_enrichment($1::jsonb) AS v',[JSON.stringify({inbound_message_id:id(n),processing_owner:'owner',sender,attachment:{account_sid:`AC${'a'.repeat(32)}`,provider_message_sid:sid(n),ordinal:0}})])).rows[0].v;}finally{await c.end();}};
@@ -49,8 +51,8 @@ test('sender and global quotas are atomic at admission boundaries',{skip:!url?'L
  const admitSender=async n=>{const c=new Client({connectionString:url});await c.connect();try{return (await c.query('SELECT public.admit_media_image_enrichment($1::jsonb) AS v',[JSON.stringify({inbound_message_id:id(n),processing_owner:'owner',sender,attachment:{account_sid:`AC${'a'.repeat(32)}`,provider_message_sid:sid(n),ordinal:0}})])).rows[0].v;}finally{await c.end();}};
  const senderOutcomes=await Promise.all([5,6].map(admitSender)); assert.equal(senderOutcomes.filter(v=>v.outcome==='admitted').length,1); assert.equal(senderOutcomes.filter(v=>v.outcome==='limited'&&v.code==='media_sender_limit').length,1);
 });
-test('admission concurrency, capacity recovery, daily and rolling boundaries',{skip:!url?'LOCAL_SUPABASE_DB_URL is required':false},async()=>{
- assert.equal(local(url),true,'refuses non-loopback database URL'); setup(); for(let n=1;n<=110;n++)seed(n,`+1555000${String(n).padStart(7,'0')}`);
+test('admission concurrency, capacity recovery, daily and rolling boundaries',{skip:!baseUrl?'LOCAL_SUPABASE_DB_URL is required':false},async()=>{
+ assert.equal(local(baseUrl),true,'refuses non-loopback database URL'); await database(); setup(); for(let n=1;n<=110;n++)seed(n,`+1555000${String(n).padStart(7,'0')}`);
  const admit=async n=>{const c=new Client({connectionString:url});await c.connect();try{return (await c.query('SELECT public.admit_media_image_enrichment($1::jsonb) AS v',[JSON.stringify({inbound_message_id:id(n),processing_owner:'owner',sender:`+1555000${String(n).padStart(7,'0')}`,attachment:{account_sid:`AC${'a'.repeat(32)}`,provider_message_sid:sid(n),ordinal:0}})])).rows[0].v;}finally{await c.end();}};
  const ids=[1,2,3]; const first=await Promise.all(ids.map(admit)); assert.equal(first.filter(x=>x.outcome==='admitted').length,2); assert.equal(first.filter(x=>x.outcome==='busy').length,1);
  const held=ids[first.findIndex(x=>x.outcome==='admitted')]; const blocked=ids[first.findIndex(x=>x.outcome==='busy')]; assert.equal((await admit(held)).outcome,'busy'); run(`SELECT public.finalize_media_image_admission('{"inbound_message_id":"${id(held)}","processing_owner":"owner","outcome":"retryable"}'::jsonb);`); assert.equal((await admit(blocked)).outcome,'admitted');
