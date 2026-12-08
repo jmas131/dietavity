@@ -97,6 +97,14 @@ test('V4 prompt states culinary freedom, commercial grounding, medical separabil
   assert.doesNotMatch(PRIMARY_CONVERSATION_SYSTEM_PROMPT, /five-item|inventory parser|obligation taxonomy|food scanner/iu);
 });
 
+test('V4 menu guidance distinguishes observations, weighted protein comparisons, and cooking-method uncertainty', () => {
+  assert.match(PRIMARY_CONVERSATION_SYSTEM_PROMPT, /distinguish what the menu states from your assumptions/iu);
+  assert.match(PRIMARY_CONVERSATION_SYSTEM_PROMPT, /serving weights are stated.*use those weights when comparing protein portions/isu);
+  assert.match(PRIMARY_CONVERSATION_SYSTEM_PROMPT, /qualify protein estimates.*recipe, cooking method, edible portion/isu);
+  assert.match(PRIMARY_CONVERSATION_SYSTEM_PROMPT, /fried, breaded, battered.*different from grilled, baked, or plain/isu);
+  assert.match(PRIMARY_CONVERSATION_SYSTEM_PROMPT, /current menu and question naturally/iu);
+});
+
 test('V4 has no dependency on legacy semantic routing or Candidate V2/V3 modules', () => {
   const fs = require('node:fs'); const path = require('node:path');
   const root = path.join(__dirname, '..', 'lib', 'conversation-engine-v4');
