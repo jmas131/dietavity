@@ -44,7 +44,7 @@ test('Ticket 93 retains recovery routing and both V4 incident hotfixes', () => {
   assert.deepEqual(outputs('Route Session Claim State', 0), ['Route Media Enrichment']);
   assert.deepEqual(outputs('Route Media Enrichment', 0), ['Get V4 Conversation Context']);
   assert.deepEqual(outputs('Route Media Enrichment', 2), ['Call Media Enrichment']);
-  assert.deepEqual(outputs('Route Media Enrichment', 3), ['IF Media Without Text']);
+  assert.deepEqual(outputs('Route Media Enrichment', 3), ['Prepare Log Data Message Without Text']);
   assert.deepEqual(outputs('Route Media Enrichment Result', 1), ['Record Media Retrieval Authorization Incident']);
   assert.deepEqual(outputs('Route Media Enrichment Result', 2), ['IF Media Without Text']);
   assert.deepEqual(outputs('Record Media Retrieval Authorization Incident'), ['Fail Closed Media Retrieval Authorization']);
