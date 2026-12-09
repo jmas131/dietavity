@@ -13,8 +13,8 @@ const workflow = require(path.join(root, 'n8n/Dietavity Sales Engine (Ticket 10)
 const outputs = (name, index = 0) => (workflow.connections[name]?.main?.[index] || [])
   .map(edge => edge.node);
 
-test('Ticket 98H routes only non-security media fallbacks through the existing text gate', () => {
-  assert.deepEqual(outputs('Route Media Enrichment', 3), ['IF Media Without Text']);
+test('Ticket 98H keeps non-security enrichment failures on the text gate while multi-image turns clarify deterministically', () => {
+  assert.deepEqual(outputs('Route Media Enrichment', 3), ['Prepare Log Data Message Without Text']);
   assert.deepEqual(outputs('Route Media Enrichment Result', 2), ['IF Media Without Text']);
   assert.deepEqual(outputs('Route Media Enrichment Result', 0), ['Persist Media Enrichment']);
   assert.deepEqual(outputs('Route Media Enrichment Result', 1), ['Record Media Retrieval Authorization Incident']);

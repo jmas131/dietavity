@@ -32,7 +32,7 @@ test('V4 acquired turns enter the claim-owned media boundary before V4', () => {
   // Non-security fallback reuses the combined-turn text gate. This keeps a
   // pure media turn on clarification while allowing an accompanying text turn
   // to use V4 without claiming its attachment was understood.
-  assert.deepEqual(outputs('Route Media Enrichment', 3), ['IF Media Without Text']);
+  assert.deepEqual(outputs('Route Media Enrichment', 3), ['Prepare Log Data Message Without Text']);
   assert.deepEqual(outputs('Call Media Enrichment'), ['Classify Media Enrichment Result']);
   assert.deepEqual(outputs('Classify Media Enrichment Result'), ['Route Media Enrichment Result']);
   assert.deepEqual(outputs('Route Media Enrichment Result', 0), ['Persist Media Enrichment']);

@@ -45,7 +45,7 @@ test('media workflow uses the media-bearing member while keeping the anchor resp
   const count = route.parameters.rules.values[2].conditions.conditions[0].leftValue;
   assert.match(count, /turn_media_count/);
   assert.deepEqual(outputs('Route Media Enrichment', 2), ['Call Media Enrichment']);
-  assert.deepEqual(outputs('Route Media Enrichment', 3), ['IF Media Without Text']);
+  assert.deepEqual(outputs('Route Media Enrichment', 3), ['Prepare Log Data Message Without Text']);
 
   const call = node('Call Media Enrichment').parameters.jsonBody;
   assert.match(call, /metadata\.media_attachment/);
@@ -80,7 +80,11 @@ test('workflow identity, trigger, credentials, settings, and connections remain 
   assert.equal(workflow.id, baseline.id);
   assert.equal(workflow.name, baseline.name);
   assert.deepEqual(workflow.settings, baseline.settings);
-  assert.deepEqual(workflow.connections, baseline.connections);
+  const expectedConnections = structuredClone(baseline.connections);
+  expectedConnections['Route Media Enrichment'].main[3] = [{
+    node: 'Prepare Log Data Message Without Text', type: 'main', index: 0,
+  }];
+  assert.deepEqual(workflow.connections, expectedConnections);
   const trigger = node('Receive Verified WhatsApp Sessions');
   const baselineTrigger = baseline.nodes.find(candidate => candidate.id === trigger.id);
   assert.ok(baselineTrigger, 'baseline ingress trigger is required');
@@ -92,6 +96,7 @@ test('workflow identity, trigger, credentials, settings, and connections remain 
     'Persist Media Enrichment',
     'Get V4 Conversation Context',
     'IF Media Without Text',
+    'Reserve Media Clarification',
   ]);
   for (const current of workflow.nodes) {
     const prior = baseline.nodes.find(candidate => candidate.id === current.id);
