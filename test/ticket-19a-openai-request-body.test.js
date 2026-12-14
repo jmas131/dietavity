@@ -32,7 +32,7 @@ function renderRequestTemplate(systemMessage, userMessage) {
 test('OpenAI body is ordinary JSON rather than one monolithic JS expression', () => {
   assert.doesNotMatch(requestTemplate, /^=\s*\{\{\s*\{/);
   assert.doesNotMatch(requestTemplate, /^=\{\{/);
-  assert.match(requestTemplate, /^=\{\s*\n\s*"model": "gpt-5-mini"/);
+  assert.match(requestTemplate, /^=\{\s*\n\s*"model": "gpt-6\.1-terra"/);
   assert.equal(
     (requestTemplate.match(/\{\{ JSON\.stringify\(\$json\.(?:system|user)_message\) \}\}/g) || []).length,
     2,
