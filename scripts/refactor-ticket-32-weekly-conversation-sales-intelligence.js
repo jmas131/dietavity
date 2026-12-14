@@ -56,7 +56,7 @@ const RESPONSE_SCHEMA = {
 };
 function hydrateBuilderSource(source) { const marker = '__CANONICAL_PRODUCT_CONTEXT__'; if (!source.includes(marker)) throw new Error(`Missing builder marker: ${marker}`); return source.replace(marker, JSON.stringify(AUDITOR_CANONICAL_CONTEXT)); }
 function buildOpenAiRequestBody() {
-  const request = { model: 'gpt-5-mini', response_format: { type: 'json_schema', json_schema: { name: 'weekly_product_conversation_intelligence', strict: true, schema: RESPONSE_SCHEMA } }, messages: [{ role: 'system', content: '__N8N_SYSTEM_MESSAGE_EXPRESSION__' }, { role: 'user', content: '__N8N_USER_MESSAGE_EXPRESSION__' }] };
+  const request = { model: 'gpt-6.1-terra', response_format: { type: 'json_schema', json_schema: { name: 'weekly_product_conversation_intelligence', strict: true, schema: RESPONSE_SCHEMA } }, messages: [{ role: 'system', content: '__N8N_SYSTEM_MESSAGE_EXPRESSION__' }, { role: 'user', content: '__N8N_USER_MESSAGE_EXPRESSION__' }] };
   return `=${JSON.stringify(request, null, 2)}`.replace('"__N8N_SYSTEM_MESSAGE_EXPRESSION__"', '{{ JSON.stringify($json.system_message) }}').replace('"__N8N_USER_MESSAGE_EXPRESSION__"', '{{ JSON.stringify($json.user_message) }}');
 }
 const OPENAI_REQUEST_BODY = buildOpenAiRequestBody();
