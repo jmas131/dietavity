@@ -60,3 +60,16 @@ test('Ticket 98D configures JSON output and a non-repetitive check-in prompt', (
   assert.match(validator, /output_text/u);
   assert.match(validator, /validation_reason/u);
 });
+
+test('Ticket 98D preserves the production OpenAI v2.3 response contract on Terra', () => {
+  const generator = node('Generate Proactive Follow-up');
+  assert.equal(generator.type, '@n8n/n8n-nodes-langchain.openAi');
+  assert.equal(generator.typeVersion, 2.3);
+  assert.equal(generator.parameters.modelId.value, 'gpt-6.1-terra');
+  assert.equal(generator.parameters.modelId.cachedResultName, 'GPT-6.1-TERRA');
+  assert.deepEqual(generator.parameters.responses.values.map(value => value.role), ['system', 'user']);
+  assert.equal(generator.parameters.responses.values[1].content, '={{ JSON.stringify({ history: $json.history }) }}');
+  assert.equal(generator.parameters.options.responseFormat, 'json_object');
+  assert.equal(generator.continueOnFail, true);
+  assert.equal(generator.onError, 'continueRegularOutput');
+});

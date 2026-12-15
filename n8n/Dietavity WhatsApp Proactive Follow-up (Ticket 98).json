@@ -113,9 +113,9 @@
       "parameters": {
         "modelId": {
           "__rl": true,
-          "value": "gpt-5-mini",
+          "value": "gpt-6.1-terra",
           "mode": "list",
-          "cachedResultName": "GPT-5-MINI"
+          "cachedResultName": "GPT-6.1-TERRA"
         },
         "responses": {
           "values": [
