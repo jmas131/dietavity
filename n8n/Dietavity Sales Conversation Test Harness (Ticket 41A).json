@@ -118,7 +118,7 @@
         "model": {
           "__rl": true,
           "mode": "list",
-          "value": "gpt-5-mini"
+          "value": "gpt-6.1-terra"
         },
         "builtInTools": {},
         "options": {
@@ -310,7 +310,7 @@
         "model": {
           "__rl": true,
           "mode": "list",
-          "value": "gpt-5-mini"
+          "value": "gpt-6.1-terra"
         },
         "builtInTools": {},
         "options": {
