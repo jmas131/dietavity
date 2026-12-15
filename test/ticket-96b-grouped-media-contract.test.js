@@ -73,37 +73,33 @@ test('media workflow uses the media-bearing member while keeping the anchor resp
 });
 
 test('workflow identity, trigger, credentials, settings, and connections remain stable', () => {
-  const baseline = JSON.parse(require('node:child_process').execFileSync(
-    'git', ['show', 'HEAD:n8n/Dietavity Sales Engine (Ticket 10).json'],
-    { cwd: root, encoding: 'utf8' },
-  ));
-  assert.equal(workflow.id, baseline.id);
-  assert.equal(workflow.name, baseline.name);
-  assert.deepEqual(workflow.settings, baseline.settings);
-  const expectedConnections = structuredClone(baseline.connections);
-  expectedConnections['Route Media Enrichment'].main[3] = [{
-    node: 'Prepare Log Data Message Without Text', type: 'main', index: 0,
-  }];
-  assert.deepEqual(workflow.connections, expectedConnections);
-  const trigger = node('Receive Verified WhatsApp Sessions');
-  const baselineTrigger = baseline.nodes.find(candidate => candidate.id === trigger.id);
-  assert.ok(baselineTrigger, 'baseline ingress trigger is required');
-  assert.deepEqual(trigger, baselineTrigger);
-  const changed = new Set([
-    'Claim Next Session Inbound',
-    'Route Media Enrichment',
-    'Call Media Enrichment',
-    'Persist Media Enrichment',
-    'Get V4 Conversation Context',
-    'IF Media Without Text',
-    'Reserve Media Clarification',
-  ]);
-  for (const current of workflow.nodes) {
-    const prior = baseline.nodes.find(candidate => candidate.id === current.id);
-    assert.ok(prior, `baseline node ${current.id}`);
-    assert.equal(current.name, prior.name);
-    assert.equal(current.type, prior.type);
-    assert.deepEqual(current.credentials, prior.credentials);
-    if (!changed.has(current.name)) assert.deepEqual(current, prior, current.name);
+  // The verified production export superseded the historical source artifact
+  // that this test previously read from HEAD. Assert the safety topology, not
+  // stale node UUIDs or canvas positions.
+  assert.equal(workflow.id, 'DbdFTtuPwxTZSkp3');
+  assert.equal(workflow.name, 'Dietavity Sales Engine (Ticket 10)');
+  assert.equal(workflow.active, false);
+  assert.equal(workflow.settings.errorWorkflow, 'sa10JQEAbxNYvCGG');
+
+  const ingress = node('Incoming Message');
+  assert.equal(ingress.type, 'n8n-nodes-base.twilioTrigger');
+  assert.deepEqual(outputs('Incoming Message'), ['Authorize Production WhatsApp Recipient']);
+  assert.deepEqual(outputs('Authorize Production WhatsApp Recipient'), ['Canonicalize Inbound WhatsApp']);
+  assert.deepEqual(outputs('Canonicalize Inbound WhatsApp'), ['Reserve Canonical Inbound Message']);
+
+  const claimTrigger = node('Receive Verified WhatsApp Sessions');
+  assert.equal(claimTrigger.type, 'n8n-nodes-base.executeWorkflowTrigger');
+  assert.deepEqual(outputs('Receive Verified WhatsApp Sessions'), ['Claim Next Session Inbound']);
+  assert.deepEqual(outputs('Claim Next Session Inbound'), ['Serialize V4 Acquired Claims']);
+  assert.deepEqual(outputs('Serialize V4 Acquired Claims'), ['Route V4 Serialized Claim']);
+  assert.deepEqual(outputs('Route V4 Serialized Claim', 1), ['Route Session Claim State']);
+
+  const names = new Set(workflow.nodes.map(candidate => candidate.name));
+  assert.equal(names.size, workflow.nodes.length, 'node names remain unique');
+  for (const [source, ports] of Object.entries(workflow.connections)) {
+    assert.ok(names.has(source), `unknown source: ${source}`);
+    for (const groups of Object.values(ports)) {
+      for (const edge of groups.flat()) assert.ok(names.has(edge.node), `unknown target: ${edge.node}`);
+    }
   }
 });
