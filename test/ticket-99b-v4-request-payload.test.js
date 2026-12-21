@@ -43,6 +43,7 @@ function maximumValidRequest(maximalText = '\u0800') {
 
 function makeApp({ calls }) {
   const app = express();
+  app.set('env', 'test');
   const engine = createConversationEngineV4({
     llmClient: {
       configuration: { model: 'test-model' },
@@ -116,13 +117,16 @@ test('Ticket 99B accepts ordinary, over-32-KiB, and maximum valid V4 requests wi
   assert.equal(calls.count, 5);
 });
 
-test('Ticket 99B rejects oversized or invalid V4 JSON without calling the mocked LLM', async () => {
+test('Ticket 99B rejects oversized or malformed JSON before the LLM and separately rejects invalid V4 contracts', async () => {
   const calls = { count: 0 };
   const app = makeApp({ calls });
   const oversized = JSON.stringify(validRequest({ current_message: 'x'.repeat(MIB) }));
   assert.ok(Buffer.byteLength(oversized, 'utf8') > MIB);
   assert.equal((await request(app, V4_RESOLVE_PATH, oversized)).status, 413);
-  assert.equal((await request(app, V4_RESOLVE_PATH, validRequest({ unexpected: true }))).status, 400);
+  assert.equal((await request(app, V4_RESOLVE_PATH, '{"current_message":')).status, 400);
+  const contractRejected = await request(app, V4_RESOLVE_PATH, validRequest({ unexpected: true }));
+  assert.equal(contractRejected.status, 400);
+  assert.deepEqual(JSON.parse(contractRejected.body), { error: 'invalid_request' });
   assert.equal(calls.count, 0);
 });
 

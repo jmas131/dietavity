@@ -40,26 +40,31 @@ default, V1, media enrichment, allowed-method, n8n-only allowlist, proxy
 destination, and header forwarding are unchanged.
 
 Oversized V4 JSON is rejected by the route-local parser before the handler and
-cannot call the LLM. A request below the transport limit still reaches the
-existing secret check and closed contract validator; malformed requests return
-the existing `400 invalid_request` response. The Recovery Poller continues to
+cannot call the LLM. Syntactically malformed JSON is also rejected by that
+parser before authentication or contract validation. Separately, syntactically
+valid JSON below the transport limit reaches the existing secret check; an
+authenticated request that fails the closed V4 contract returns the existing
+`400 {"error":"invalid_request"}` response. The Recovery Poller continues to
 reuse the same canonical V4 request and no HTTP-413 retry is added.
 
 ## Proposed production procedure and rollback
 
 1. Review and merge the Ticket 99B change; record the reviewed `origin/main`
    SHA using the release checklist.
-2. Update the existing private Nginx include so only the V4 resolve location
+2. Deploy the reviewed Node application revision through the normal PM2
+   procedure, then verify its health and the V4 parser behavior through the
+   existing private path. Do not change the global parser or restart/replay
+   workflows.
+3. Update the existing private Nginx include so only the V4 resolve location
    uses `client_max_body_size 1m`; run `sudo nginx -t`, then reload Nginx.
-3. Deploy the reviewed Node application revision through the normal PM2
-   procedure. Do not change the global parser or restart/replay workflows.
 4. Verify authenticated ordinary and bounded large synthetic V4 requests on a
    controlled environment, then observe canonical ledger, Recovery Poller, and
    duplicate-delivery signals. Do not send a production customer message solely
    for this check.
-5. To roll back, restore the prior reviewed Nginx V4 location value and Node
-   revision together, validate Nginx, reload it, and continue normal bounded
-   recovery observation. Do not manually replay executions or repair records.
+5. To roll back, first restore the prior reviewed Nginx V4 location value,
+   validate Nginx, and reload it. Then restore the prior reviewed Node
+   revision and continue normal bounded recovery observation. Do not manually
+   replay executions or repair records.
 
 ## Remaining limitations
 
