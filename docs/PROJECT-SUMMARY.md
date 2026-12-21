@@ -41,7 +41,8 @@ Twilio WhatsApp inbound
 Engine` received repeated HTTP `413` responses. The private Nginx listener on
 port `12751` had a server-level `client_max_body_size 16k`, while rejected V4
 requests were 16,684–17,592 bytes. The Express JSON parser remains limited to
-32 KB, and the permitted V4 request contract can exceed the 16 KB proxy limit.
+32 KB. Valid V4 requests may still exceed the new 32 KB endpoint limit; this
+hotfix resolves the confirmed 16 KB proxy mismatch only.
 
 The production configuration
 `/etc/nginx/conf.d/ticket76-conversation-engine-private.conf` now sets

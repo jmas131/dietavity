@@ -53,7 +53,7 @@ test('private V4 access remains n8n-only and requires the forwarded secret heade
   }
 });
 
-test('Ticket 99A permits the V4 request contract without widening the private listener limit', () => {
+test('Ticket 99A raises only the V4 endpoint body limit to 32k', () => {
   assert.match(nginx, /^    client_max_body_size 16k;$/m);
 
   const v1 = block(nginx, '    location = /internal/conversation-engine/v1/resolve {');
