@@ -19,13 +19,14 @@ const { createConversationEngineHandler, secretMatches } = require('./lib/conver
 const { createConversationEngineV4 } = require('./lib/conversation-engine-v4/service');
 const { createPrimaryConversationLlmClient } = require('./lib/conversation-engine-v4/llm-client');
 const { createConversationEngineV4Handler } = require('./lib/conversation-engine-v4/internal-route');
+const { V4_RESOLVE_PATH, createGlobalJsonBodyParser, createV4JsonBodyParser } = require('./lib/conversation-engine-v4/transport');
 const { createMediaEnricher, terminateEoslessAudioDecoders, MediaEnrichmentError, mediaTestAllowlist, mediaEnrichmentRequest, publicImagesEnabled, safeRedirectDestinationDiagnostic, safeRedirectStatusDiagnostic, safeCdnTransportClass, safeAudioAttachmentDiagnostic, safeOggRejectionStage } = require('./lib/media-enrichment');
 
 const app = express();
 
 // PARSE INCOMING JSON PAYLOADS
 
-app.use(express.json({ limit: '32kb' }));
+app.use(createGlobalJsonBodyParser());
 
 app.use(express.urlencoded({
   extended: true,
@@ -47,7 +48,7 @@ app.post('/internal/conversation-engine/v1/resolve', createConversationEngineHan
 const conversationEngineV4 = createConversationEngineV4({
   llmClient: createPrimaryConversationLlmClient(),
 });
-app.post('/internal/conversation-engine/v4/resolve', createConversationEngineV4Handler({ engine: conversationEngineV4 }));
+app.post(V4_RESOLVE_PATH, createV4JsonBodyParser(), createConversationEngineV4Handler({ engine: conversationEngineV4 }));
 const mediaEnricher = createMediaEnricher();
 const mediaOperatorIncidentCodes = new Set([
   'media_retrieval_authorization_failed',
