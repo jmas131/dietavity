@@ -1,6 +1,6 @@
 # Dietavity — Project Summary
 
-**Updated:** 2026-12-15  
+**Updated:** 2026-12-20
 **Purpose:** Primary technical and product handoff for future ChatGPT/Codex work. This summary distinguishes verified production state from repository-only work and proposals.
 
 ## Current product
@@ -34,6 +34,35 @@ Twilio WhatsApp inbound
 - A logical turn batches adjacent fragments only after the 10-second sliding quiet window. Do not add generic n8n retries: recovery must remain bounded and same-owner.
 - Proactive eligibility is separately guarded against newer inbound activity, unresolved processing/reconciliation, the 24-hour WhatsApp window, opt-out suppression, and its own durable reservation. Accepted proactive copy belongs in canonical history so a reply has context.
 - Source control, workflow import, workflow activation, migration, and production rollout are separate facts. Import-ready n8n JSON remains inactive by default; generated artifacts and their generators/tests must stay synchronized. Never treat a merged PR or passing test as deployment evidence.
+
+### Ticket 99A — V4 request payload limit production hotfix
+
+**Production verified (2026-12-20, Mexico City):** `Call V4 Conversation
+Engine` received repeated HTTP `413` responses. The private Nginx listener on
+port `12751` had a server-level `client_max_body_size 16k`, while rejected V4
+requests were 16,684–17,592 bytes. The Express JSON parser remains limited to
+32 KB, and the permitted V4 request contract can exceed the 16 KB proxy limit.
+
+The production configuration
+`/etc/nginx/conf.d/ticket76-conversation-engine-private.conf` now sets
+`client_max_body_size 32k;` only inside
+`location = /internal/conversation-engine/v4/resolve`. The server-level 16 KB
+limit, private-listener authentication, n8n-only allowlist, endpoint
+restrictions, and all other location directives remain unchanged. The tracked
+sanitized Nginx template reproduces this exact endpoint-specific override.
+
+For the controlled recovery, the operator temporarily unpublished the Recovery
+Poller, applied the Nginx change, and republished the Poller. The pending
+message recovered without a manual execution replay or database repair.
+Verification found 42/42 terminal inbound messages (38 normally completed and
+4 superseded), no unfinished messages or active leases, 41/41
+provider-accepted outbound messages, and no duplicate outbound provider SIDs
+or bodies.
+
+**Ticket 99A status: completed and production verified.** Ticket 99B remains
+the follow-up to evaluate and implement any broader durable V4 request-payload
+strategy; it is not part of this hotfix. Ticket 97B is temporarily paused; no
+Ticket 97B implementation or production change is included here.
 
 ## Media
 

@@ -30,6 +30,8 @@ server {
     }
 
     location = /internal/conversation-engine/v4/resolve {
+        client_max_body_size 32k;
+
         limit_except POST {
             deny all;
         }
