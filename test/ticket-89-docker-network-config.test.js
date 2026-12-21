@@ -53,6 +53,16 @@ test('private V4 access remains n8n-only and requires the forwarded secret heade
   }
 });
 
+test('Ticket 99A raises only the V4 endpoint body limit to 32k', () => {
+  assert.match(nginx, /^    client_max_body_size 16k;$/m);
+
+  const v1 = block(nginx, '    location = /internal/conversation-engine/v1/resolve {');
+  const v4 = block(nginx, '    location = /internal/conversation-engine/v4/resolve {');
+  assert.doesNotMatch(v1, /client_max_body_size/);
+  assert.match(v4, /^        client_max_body_size 32k;$/m);
+  assert.equal((nginx.match(/^        client_max_body_size 32k;$/gm) || []).length, 1);
+});
+
 test('deployment runbook prevents silent image, volume, listener, and recovery regressions', () => {
   for (const required of [
     'docker volume inspect n8n_data',
