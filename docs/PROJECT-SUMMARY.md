@@ -1,6 +1,6 @@
 # Dietavity — Project Summary
 
-**Updated:** 2026-12-20
+**Updated:** 2026-12-21
 **Purpose:** Primary technical and product handoff for future ChatGPT/Codex work. This summary distinguishes verified production state from repository-only work and proposals.
 
 ## Current product
@@ -35,7 +35,7 @@ Twilio WhatsApp inbound
 - Proactive eligibility is separately guarded against newer inbound activity, unresolved processing/reconciliation, the 24-hour WhatsApp window, opt-out suppression, and its own durable reservation. Accepted proactive copy belongs in canonical history so a reply has context.
 - Source control, workflow import, workflow activation, migration, and production rollout are separate facts. Import-ready n8n JSON remains inactive by default; generated artifacts and their generators/tests must stay synchronized. Never treat a merged PR or passing test as deployment evidence.
 
-### Ticket 99A — V4 request payload limit production hotfix
+### Tickets 99A/99B — V4 request payload alignment, production verified
 
 **Production verified (2026-12-20, Mexico City):** `Call V4 Conversation
 Engine` received repeated HTTP `413` responses. The private Nginx listener on
@@ -44,13 +44,31 @@ requests were 16,684–17,592 bytes. The Express JSON parser remains limited to
 32 KB. Valid V4 requests may still exceed the new 32 KB endpoint limit; this
 hotfix resolves the confirmed 16 KB proxy mismatch only.
 
-The production configuration
-`/etc/nginx/conf.d/ticket76-conversation-engine-private.conf` now sets
-`client_max_body_size 32k;` only inside
-`location = /internal/conversation-engine/v4/resolve`. The server-level 16 KB
-limit, private-listener authentication, n8n-only allowlist, endpoint
-restrictions, and all other location directives remain unchanged. The tracked
-sanitized Nginx template reproduces this exact endpoint-specific override.
+**Ticket 99B production verified:** release
+`2502193f08d5a07347afbe1bb6967b745256ca0e` was deployed and PM2 restarted
+successfully. The V4 route-local Express parser and the exact private Nginx V4
+location now both use 1 MiB. The global Express JSON limit remains 32 KB and
+the private Nginx server-level limit remains 16 KB. A 40,010-byte loopback
+request and 40,010-byte and 674,010-byte private n8n-to-Nginx-to-Express
+requests each returned `401`, proving those bodies reached the authenticated
+V4 boundary without invoking the LLM. An operator also completed a successful
+live WhatsApp conversation.
+
+Public V4 isolation was absent during the release and was corrected in both
+public HTTP and HTTPS virtual hosts with:
+
+```nginx
+location ~* ^/internal/conversation-engine/v4/resolve/?$ {
+    return 404;
+}
+```
+
+The production public-host configuration is not version-controlled; the
+repository tracks only the private listener template. Verified public HTTPS
+tests return `404` for standard, trailing-slash, and uppercase V4 paths. The
+canonical `dietavity.com` HTTPS host is operational. A `www.dietavity.com`
+certificate hostname mismatch remains a separate maintenance item and must not
+be changed as part of Ticket 99B.
 
 For the controlled recovery, the operator temporarily unpublished the Recovery
 Poller, applied the Nginx change, and republished the Poller. The pending
@@ -60,10 +78,9 @@ Verification found 42/42 terminal inbound messages (38 normally completed and
 provider-accepted outbound messages, and no duplicate outbound provider SIDs
 or bodies.
 
-**Ticket 99A status: completed and production verified.** Ticket 99B remains
-the follow-up to evaluate and implement any broader durable V4 request-payload
-strategy; it is not part of this hotfix. Ticket 97B is temporarily paused; no
-Ticket 97B implementation or production change is included here.
+**Ticket 99A and Ticket 99B status: completed and production verified.**
+Ticket 97B is ready to resume, but no Ticket 97B implementation or production
+change is included here.
 
 ## Media
 

@@ -1,9 +1,10 @@
 # Ticket 99B: V4 request payload contract alignment
 
-**Repository implementation only — not deployed.** Ticket 99A raised the
-private V4 Nginx location to 32 KB to recover the verified 16 KB incident.
-Ticket 99B aligns the V4-only Nginx and Express JSON limits at 1 MiB without
-changing the server-level 16 KB Nginx limit or the global Express 32 KB limit.
+**Production verified.** Ticket 99A raised the private V4 Nginx location to
+32 KB to recover the verified 16 KB incident. Ticket 99B release
+`2502193f08d5a07347afbe1bb6967b745256ca0e` aligns the V4-only Nginx and
+Express JSON limits at 1 MiB without changing the server-level 16 KB Nginx
+limit or the global Express 32 KB limit.
 
 ## Root cause and sizing
 
@@ -47,21 +48,54 @@ authenticated request that fails the closed V4 contract returns the existing
 `400 {"error":"invalid_request"}` response. The Recovery Poller continues to
 reuse the same canonical V4 request and no HTTP-413 retry is added.
 
-## Proposed production procedure and rollback
+## Production deployment verification
 
-1. Review and merge the Ticket 99B change; record the reviewed `origin/main`
-   SHA using the release checklist.
-2. Deploy the reviewed Node application revision through the normal PM2
-   procedure, then verify its health and the V4 parser behavior through the
-   existing private path. Do not change the global parser or restart/replay
-   workflows.
-3. Update the existing private Nginx include so only the V4 resolve location
-   uses `client_max_body_size 1m`; run `sudo nginx -t`, then reload Nginx.
-4. Verify authenticated ordinary and bounded large synthetic V4 requests on a
-   controlled environment, then observe canonical ledger, Recovery Poller, and
-   duplicate-delivery signals. Do not send a production customer message solely
-   for this check.
-5. To roll back, first restore the prior reviewed Nginx V4 location value,
+The Node revision was deployed and PM2 restarted successfully before the
+private Nginx V4 limit was increased and reloaded. The verified limits are:
+
+| Boundary | Verified limit |
+| --- | --- |
+| V4 route-local Express JSON parser | 1 MiB |
+| Exact private Nginx V4 location | 1 MiB |
+| Global Express JSON parser | 32 KB (unchanged) |
+| Private Nginx server-level default | 16 KB (unchanged) |
+
+A 40,010-byte loopback request returned `401`. Private
+n8n-to-Nginx-to-Express requests of 40,010 and 674,010 bytes also returned
+`401`. These requests intentionally had no internal secret, so `401` confirms
+the parser accepted the body and reached authentication without invoking the
+LLM. The operator then verified a live WhatsApp conversation successfully.
+
+### Public V4 endpoint isolation
+
+The repository does not version-control the production public HTTP or HTTPS
+virtual-host configuration; it tracks only the private listener and sandbox
+templates. During the release, the following production-only rule was added to
+both public virtual hosts:
+
+```nginx
+location ~* ^/internal/conversation-engine/v4/resolve/?$ {
+    return 404;
+}
+```
+
+Verified public HTTPS checks return `404` for standard, trailing-slash, and
+uppercase V4 paths. Canonical `dietavity.com` HTTPS is operational. The
+`www.dietavity.com` certificate hostname mismatch remains a separate
+maintenance item; Ticket 99B does not change it.
+
+## Verified deployment sequence and rollback
+
+1. The reviewed Node application revision was deployed through the normal PM2
+   procedure and verified before widening Nginx. The global parser and
+   workflows were not changed or replayed.
+2. The existing private Nginx include was then changed only in the V4 resolve
+   location to `client_max_body_size 1m`, validated with `nginx -t`, and
+   reloaded.
+3. Bounded synthetic unauthenticated checks and an operator live WhatsApp
+   conversation verified the path without manually replaying executions or
+   repairing records.
+4. To roll back, first restore the prior reviewed Nginx V4 location value,
    validate Nginx, and reload it. Then restore the prior reviewed Node
    revision and continue normal bounded recovery observation. Do not manually
    replay executions or repair records.
