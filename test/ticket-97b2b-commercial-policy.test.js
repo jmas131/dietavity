@@ -1,0 +1,76 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { decide, validSemantics } = require('../lib/commercial-episode-policy');
+const { buildRequest, validateModelOutput } = require('../lib/conversation-engine-v4/contracts');
+const { createConversationEngineV4 } = require('../lib/conversation-engine-v4/service');
+
+const semantic = (overrides = {}) => ({ interaction: 'new_food_decision', food_guidance: 'substantive', episode_relation: 'new', safety_scope: 'none', ...overrides });
+
+test('Ticket 97B.2B keeps commercial enforcement default-off', () => {
+  assert.deepEqual(decide({ enabled: false, access: { free_consumed: true }, semantics: semantic() }), {
+    action: 'legacy', consume_candidate: false, offer_candidate: false, deliver_generated_food: true, safety_only: false,
+  });
+});
+
+test('Ticket 97B.2B permits exactly the first meaningful episode and its original refinements', () => {
+  assert.equal(decide({ enabled: true, access: {}, semantics: semantic() }).action, 'free_episode');
+  assert.equal(decide({ enabled: true, access: { free_consumed: true, free_episode_inbound_id: 'episode' }, semantics: semantic({ interaction: 'same_episode_refinement', food_guidance: 'substantive', episode_relation: 'original_episode' }) }).action, 'allow_food');
+  assert.equal(decide({ enabled: true, access: { free_consumed: true }, semantics: semantic() }).action, 'paywall');
+});
+
+test('Ticket 97B.2B fails closed for uncertain new food and preserves safety', () => {
+  assert.equal(decide({ enabled: true, access: { free_consumed: true }, semantics: semantic({ interaction: 'uncertain', food_guidance: 'uncertain', episode_relation: 'unknown' }) }).action, 'clarify');
+  const safety = decide({ enabled: true, access: { free_consumed: true }, semantics: semantic({ interaction: 'safety', food_guidance: 'none', episode_relation: 'none', safety_scope: 'medical_only' }) });
+  assert.equal(safety.action, 'safety');
+  assert.equal(safety.deliver_generated_food, true);
+});
+
+test('Ticket 97B.2B semantic vocabulary is closed and contains no model entitlement field', () => {
+  assert.equal(validSemantics(semantic()), true);
+  assert.equal(validSemantics({ ...semantic(), entitlement: 'paid_active' }), false);
+  assert.equal(validSemantics({ ...semantic(), interaction: 'restaurant' }), false);
+});
+
+test('Ticket 97B.2B accepts bounded episode context and rejects unauthorized generated food before delivery', async () => {
+  const request = buildRequest({ request_id: 'commercial-policy', session_id: 'session', claimed_inbound_message_id: '00000000-0000-4000-8000-000000000001', processing_order: 1, current_message: '¿Qué ceno hoy?', canonical_history: [], durable_memory: { allergies: [], dietary_restrictions: [], preferences: [] }, commercial_episode: { feature_enabled: true, free_consumed: true, free_episode_inbound_id: '00000000-0000-4000-8000-000000000002', grandfathered_trial_active: false, paid_active: false } });
+  assert.equal(request.commercial_episode.free_consumed, true);
+  const engine = createConversationEngineV4({ llmClient: { configuration: { model: 'gpt-test' }, async generate() { return { response: 'Come tacos y una ensalada.', memory_updates: [], proactive_outcome: 'open', episode_semantics: semantic() }; } } });
+  const result = await engine.resolve({ request_id: 'commercial-policy', session_id: 'session', claimed_inbound_message_id: '00000000-0000-4000-8000-000000000001', processing_order: 1, current_message: '¿Qué ceno hoy?', canonical_history: [], durable_memory: { allergies: [], dietary_restrictions: [], preferences: [] }, commercial_episode: request.commercial_episode });
+  assert.doesNotMatch(result.response, /tacos/u);
+  assert.match(result.response, /acceso requiere activación/u);
+});
+
+test('Ticket 97B.2B uses deterministic safety wording rather than splitting mixed generated prose', async () => {
+  const engine = createConversationEngineV4({ llmClient: { configuration: { model: 'gpt-test' }, async generate() { return { response: 'Cambia tu dosis y come tacos.', memory_updates: [], proactive_outcome: 'open', episode_semantics: semantic({ interaction: 'new_food_decision', safety_scope: 'mixed' }) }; } } });
+  const result = await engine.resolve({ request_id: 'mixed', session_id: 'session', claimed_inbound_message_id: '00000000-0000-4000-8000-000000000001', processing_order: 1, current_message: '¿Cambio la dosis y qué ceno?', canonical_history: [], durable_memory: { allergies: [], dietary_restrictions: [], preferences: [] }, commercial_episode: { feature_enabled: true, free_consumed: true, free_episode_inbound_id: null, grandfathered_trial_active: false, paid_active: false } });
+  assert.doesNotMatch(result.response, /tacos|dosis y/u);
+  assert.match(result.response, /profesional/u);
+});
+
+test('Ticket 97B.2B migration keeps access, entitlement, finalization and feature flag backend-only', () => {
+  const fs = require('node:fs'); const path = require('node:path');
+  const root = path.join(__dirname, '..');
+  for (const file of ['database/migrations/20261223_ticket_97b2b_commercial_episode.sql', 'database/schema.sql']) {
+    const source = fs.readFileSync(path.join(root, file), 'utf8');
+    assert.match(source, /conversation_commercial_access/);
+    assert.match(source, /commercial_entitlements/);
+    assert.match(source, /ENABLE ROW LEVEL SECURITY/);
+    assert.match(source, /commercial_episode_feature_enabled/);
+    assert.match(source, /finalize_commercial_free_episode/);
+    assert.match(source, /claim_commercial_offer_dispatch/);
+    assert.match(source, /find_commercial_offer_recovery/);
+  }
+});
+
+test('Ticket 97B.2B offer dispatch has one durable claim and fails closed on changed authorization', () => {
+  const fs = require('node:fs'); const path = require('node:path');
+  const source = fs.readFileSync(path.join(__dirname, '..', 'database/migrations/20261223_ticket_97b2b_commercial_episode.sql'), 'utf8');
+  assert.match(source, /commercial_offer_dispatch_token/);
+  assert.match(source, /commercial_offer_redispatch_token/);
+  assert.match(source, /provider_error_code'.*21617/s);
+  assert.match(source, /whatsapp_proactive_suppressions/);
+  assert.match(source, /commercial_offer_suppression/);
+  assert.match(source, /reconciliation_required/);
+});

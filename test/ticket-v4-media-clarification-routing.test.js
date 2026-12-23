@@ -58,7 +58,8 @@ test('V4 acquired turns enter the claim-owned media boundary before V4', () => {
 test('textual turns retain V4 and media reservations are duplicate-safe', () => {
   assert.equal(mediaOnly({ metadata: { num_media: 0 }, body: 'Hola', combined_body: 'Hola' }), false);
   assert.equal(mediaOnly({ metadata: { num_media: 1 }, body: '¿Qué preparo?', combined_body: '¿Qué preparo?' }), false);
-  assert.deepEqual(outputs('Get V4 Conversation Context'), ['Build V4 Conversation Engine Request']);
+  assert.deepEqual(outputs('Get V4 Conversation Context'), ['Read V4 Commercial Episode Access']);
+  assert.deepEqual(outputs('Read V4 Commercial Episode Access'), ['Build V4 Conversation Engine Request']);
   assert.match(node('Build V4 Conversation Engine Request').parameters.jsCode, /!current_message\.trim\(\)/);
 
   const assignments = node('Prepare Log Data Message Without Text').parameters.assignments.assignments;

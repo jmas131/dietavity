@@ -57,7 +57,7 @@ test('V4 primary client uses one strict structured OpenAI call and exposes contr
   assert.equal(calls.length, 1);
   assert.equal(calls[0].body.model, 'gpt-6.1-sol');
   assert.equal(calls[0].body.response_format.json_schema.strict, true);
-  assert.deepEqual(calls[0].body.response_format.json_schema.schema.required, ['response', 'memory_updates', 'proactive_outcome']);
+  assert.deepEqual(calls[0].body.response_format.json_schema.schema.required, ['response', 'memory_updates', 'proactive_outcome', 'episode_semantics']);
   assert.match(calls[0].body.messages[0].content, /medical_policy/u);
   await assert.rejects(() => createPrimaryConversationLlmClient({ apiKey: '', http: {} }).generate({}), error => error instanceof ConversationV4LlmError && error.code === 'llm_unavailable');
 });

@@ -5296,14 +5296,38 @@
     },
     {
       "parameters": {
-        "jsCode": "const claimed = $('Claim Next Session Inbound').item.json;\nconst value = $input.first().json;\nconst parse = raw => { if (Array.isArray(raw) || (raw && typeof raw === 'object')) return raw; if (typeof raw !== 'string') return null; try { return JSON.parse(raw); } catch { return null; } };\nconst fail = () => { throw new Error('CONVERSATION_V4_REQUEST_INVALID'); };\nconst uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;\nconst history = parse(value.canonical_history);\nconst durable_memory = parse(value.durable_memory);\nconst processing_order = typeof claimed.processing_order === 'string' && /^[1-9]\\d*$/.test(claimed.processing_order) ? Number(claimed.processing_order) : claimed.processing_order;\nconst enrichment = parse(value.media_enrichment);\nconst current_message = claimed.combined_body || claimed.body || enrichment?.text;\nif (!uuid.test(String(claimed.id || '')) || typeof claimed.session_id !== 'string' || !claimed.session_id.trim() || claimed.session_id.length > 320 || !Number.isSafeInteger(processing_order) || processing_order < 1 || typeof current_message !== 'string' || !current_message.trim() || current_message.length > 6000 || !Array.isArray(history) || history.length > 30 || !durable_memory || typeof durable_memory !== 'object' || Array.isArray(durable_memory) || Object.keys(durable_memory).length !== 3) fail();\nfor (const item of history) if (!item || typeof item !== 'object' || Array.isArray(item) || Object.keys(item).length !== 2 || !['customer', 'assistant'].includes(item.role) || typeof item.text !== 'string' || !item.text.trim() || item.text.length > 3000) fail();\nfor (const key of ['allergies', 'dietary_restrictions', 'preferences']) if (!Array.isArray(durable_memory[key]) || durable_memory[key].length > 30 || durable_memory[key].some(item => typeof item !== 'string' || !item.trim() || item.length > 160 || /[\\r\\n\\t]/.test(item))) fail();\nreturn [{ json: { request_id: claimed.id, session_id: claimed.session_id, claimed_inbound_message_id: claimed.id, processing_order, current_message, canonical_history: history, durable_memory, media_context: enrichment && enrichment.status === 'complete' ? { kind: enrichment.kind, text: enrichment.text } : null } }];"
+        "operation": "executeQuery",
+        "query": "SELECT * FROM public.read_conversation_commercial_episode($1::text, $2::uuid);",
+        "options": {
+          "queryReplacement": "={{ [ $('Claim Next Session Inbound').item.json.session_id, $('Claim Next Session Inbound').item.json.user_id || null ] }}"
+        }
+      },
+      "name": "Read V4 Commercial Episode Access",
+      "id": "5df9ef85-ecfb-42bb-9d2d-41d55d2b97b5",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -10992,
+        -560
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "gXJ1myheSM6x1XB8",
+          "name": "Postgres account"
+        }
+      },
+      "notes": "Reads authoritative backend-only commercial access after canonical history has been assembled. It does not infer access from conversation text."
+    },
+    {
+      "parameters": {
+        "jsCode": "const claimed = $('Claim Next Session Inbound').item.json;\nconst value = $('Get V4 Conversation Context').item.json;\nconst access = $input.first().json;\nconst parse = raw => { if (Array.isArray(raw) || (raw && typeof raw === 'object')) return raw; if (typeof raw !== 'string') return null; try { return JSON.parse(raw); } catch { return null; } };\nconst fail = () => { throw new Error('CONVERSATION_V4_REQUEST_INVALID'); };\nconst uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;\nconst history = parse(value.canonical_history);\nconst durable_memory = parse(value.durable_memory);\nconst processing_order = typeof claimed.processing_order === 'string' && /^[1-9]\\d*$/.test(claimed.processing_order) ? Number(claimed.processing_order) : claimed.processing_order;\nconst enrichment = parse(value.media_enrichment);\nconst current_message = claimed.combined_body || claimed.body || enrichment?.text;\nconst commercial_episode = { feature_enabled: access.feature_enabled === true || access.feature_enabled === 'true', free_consumed: access.free_consumed === true || access.free_consumed === 'true', free_episode_inbound_id: access.free_episode_inbound_id || null, grandfathered_trial_active: access.grandfathered_trial_active === true || access.grandfathered_trial_active === 'true', paid_active: access.paid_active === true || access.paid_active === 'true' };\nif (!uuid.test(String(claimed.id || '')) || typeof claimed.session_id !== 'string' || !claimed.session_id.trim() || claimed.session_id.length > 320 || !Number.isSafeInteger(processing_order) || processing_order < 1 || typeof current_message !== 'string' || !current_message.trim() || current_message.length > 6000 || !Array.isArray(history) || history.length > 30 || !durable_memory || typeof durable_memory !== 'object' || Array.isArray(durable_memory) || Object.keys(durable_memory).length !== 3 || (commercial_episode.free_episode_inbound_id !== null && !uuid.test(String(commercial_episode.free_episode_inbound_id)))) fail();\nfor (const item of history) if (!item || typeof item !== 'object' || Array.isArray(item) || Object.keys(item).length !== 2 || !['customer', 'assistant'].includes(item.role) || typeof item.text !== 'string' || !item.text.trim() || item.text.length > 3000) fail();\nfor (const key of ['allergies', 'dietary_restrictions', 'preferences']) if (!Array.isArray(durable_memory[key]) || durable_memory[key].length > 30 || durable_memory[key].some(item => typeof item !== 'string' || !item.trim() || item.length > 160 || /[\\r\\n\\t]/.test(item))) fail();\nreturn [{ json: { request_id: claimed.id, session_id: claimed.session_id, claimed_inbound_message_id: claimed.id, processing_order, current_message, canonical_history: history, durable_memory, media_context: enrichment && enrichment.status === 'complete' ? { kind: enrichment.kind, text: enrichment.text } : null, commercial_episode } }];"
       },
       "name": "Build V4 Conversation Engine Request",
       "id": "490c0711-9486-40f3-897c-a221fe082fb8",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        -10992,
+        -10768,
         -560
       ],
       "notes": "Builds the V4 technical request from the claimed logical turn, canonical ledger history, and active durable memory only."
@@ -5416,7 +5440,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const fail = () => { throw new Error('CONVERSATION_V4_RESPONSE_INVALID'); };\nconst value = $input.first().json.response;\nconst request = $('Build V4 Conversation Engine Request').item.json;\nconst own = (input, keys) => input && typeof input === 'object' && !Array.isArray(input) && Object.getOwnPropertySymbols(input).length === 0 && Object.getOwnPropertyNames(input).length === keys.length && keys.every(key => Object.prototype.hasOwnProperty.call(input, key));\nif (!own(value, ['contract_version', 'engine_version', 'request_id', 'model', 'generation_status', 'response', 'memory_updates', 'memory_update_count', 'proactive_outcome', 'proactive_outcome_status']) || value.contract_version !== 'conversation-engine-v4-response-v1' || value.engine_version !== 'conversation-engine-v4-primary-v1' || value.request_id !== request.request_id || value.generation_status !== 'generated' || typeof value.model !== 'string' || !value.model.trim() || value.model.length > 120 || typeof value.response !== 'string' || !value.response.trim() || value.response.length > 4000 || !Array.isArray(value.memory_updates) || value.memory_updates.length > 12 || value.memory_update_count !== value.memory_updates.length || !['valid', 'invalid_or_missing'].includes(value.proactive_outcome_status) || (value.proactive_outcome_status === 'valid' && !['open', 'closed', 'opt_out'].includes(value.proactive_outcome)) || (value.proactive_outcome_status === 'invalid_or_missing' && value.proactive_outcome !== null)) fail();\nfor (const update of value.memory_updates) if (!own(update, ['kind', 'action', 'value']) || !['allergy', 'dietary_restriction', 'preference'].includes(update.kind) || !['add', 'remove'].includes(update.action) || typeof update.value !== 'string' || !update.value.trim() || update.value.length > 160 || /[\\r\\n\\t]/.test(update.value)) fail();\nreturn [{ json: { assistant_response: value.response, memory_updates: value.memory_updates, proactive_outcome: value.proactive_outcome, proactive_outcome_status: value.proactive_outcome_status, v4_observability: { request_id: value.request_id, engine_version: value.engine_version, model: value.model, memory_update_count: value.memory_update_count, proactive_outcome: value.proactive_outcome, proactive_outcome_status: value.proactive_outcome_status } } }];"
+        "jsCode": "const fail = () => { throw new Error('CONVERSATION_V4_RESPONSE_INVALID'); };\nconst value = $input.first().json.response;\nconst request = $('Build V4 Conversation Engine Request').item.json;\nconst own = (input, keys) => input && typeof input === 'object' && !Array.isArray(input) && Object.getOwnPropertySymbols(input).length === 0 && Object.getOwnPropertyNames(input).length === keys.length && keys.every(key => Object.prototype.hasOwnProperty.call(input, key));\nconst semanticKeys = ['interaction', 'food_guidance', 'episode_relation', 'safety_scope'];\nconst validSemantics = input => own(input, semanticKeys) && ['new_food_decision', 'same_episode_refinement', 'clarification', 'commercial', 'social', 'safety', 'uncertain'].includes(input.interaction) && ['substantive', 'none', 'uncertain'].includes(input.food_guidance) && ['new', 'original_episode', 'none', 'unknown'].includes(input.episode_relation) && ['none', 'medical_only', 'mixed'].includes(input.safety_scope);\nif (!own(value, ['contract_version', 'engine_version', 'request_id', 'model', 'generation_status', 'response', 'memory_updates', 'memory_update_count', 'proactive_outcome', 'proactive_outcome_status', 'episode_semantics']) || value.contract_version !== 'conversation-engine-v4-response-v1' || value.engine_version !== 'conversation-engine-v4-primary-v1' || value.request_id !== request.request_id || value.generation_status !== 'generated' || typeof value.model !== 'string' || !value.model.trim() || value.model.length > 120 || typeof value.response !== 'string' || !value.response.trim() || value.response.length > 4000 || !Array.isArray(value.memory_updates) || value.memory_updates.length > 12 || value.memory_update_count !== value.memory_updates.length || !validSemantics(value.episode_semantics) || !['valid', 'invalid_or_missing'].includes(value.proactive_outcome_status) || (value.proactive_outcome_status === 'valid' && !['open', 'closed', 'opt_out'].includes(value.proactive_outcome)) || (value.proactive_outcome_status === 'invalid_or_missing' && value.proactive_outcome !== null)) fail();\nfor (const update of value.memory_updates) if (!own(update, ['kind', 'action', 'value']) || !['allergy', 'dietary_restriction', 'preference'].includes(update.kind) || !['add', 'remove'].includes(update.action) || typeof update.value !== 'string' || !update.value.trim() || update.value.length > 160 || /[\\r\\n\\t]/.test(update.value)) fail();\nreturn [{ json: { assistant_response: value.response, memory_updates: value.memory_updates, proactive_outcome: value.proactive_outcome, proactive_outcome_status: value.proactive_outcome_status, episode_semantics: value.episode_semantics, v4_observability: { request_id: value.request_id, engine_version: value.engine_version, model: value.model, memory_update_count: value.memory_update_count, proactive_outcome: value.proactive_outcome, proactive_outcome_status: value.proactive_outcome_status } } }];"
       },
       "name": "Validate V4 Conversation Engine Response",
       "id": "371d15ff-d2e8-441b-bf4b-dfc2f8b148c1",
@@ -5466,6 +5490,36 @@
       },
       "notes": "The V4 RPC atomically reserves all outbound parts and records memory updates. No Node or separate n8n memory write exists."
     },
+    {
+      "parameters": {
+        "rules": {"values":[{"conditions":{"options":{"caseSensitive":true,"leftValue":"","typeValidation":"strict","version":3},"conditions":[{"leftValue":"={{ $('Build V4 Conversation Engine Request').item.json.commercial_episode.feature_enabled && $('Validate V4 Conversation Engine Response').item.json.episode_semantics.interaction === 'new_food_decision' && $('Validate V4 Conversation Engine Response').item.json.episode_semantics.food_guidance === 'substantive' && $('Validate V4 Conversation Engine Response').item.json.episode_semantics.episode_relation === 'new' && $('Validate V4 Conversation Engine Response').item.json.episode_semantics.safety_scope === 'none' }}","rightValue":true,"operator":{"type":"boolean","operation":"true","singleValue":true}}],"combinator":"and"}}]},"options":{"fallbackOutput":"extra"}
+      },
+      "name": "Route Commercial Episode Finalization",
+      "id": "a2e03a96-9dda-46ca-9711-05b04d777e7e",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [-8944,-976],
+      "notes": "Only the bounded semantic candidate reaches commercial finalization. Default-off and every other V4 outcome retain the normal completion tail."
+    },
+    {
+      "parameters": {"operation":"executeQuery","query":"SELECT * FROM public.finalize_commercial_free_episode($1::jsonb);","options":{"queryReplacement":"={{ JSON.stringify({ inbound_message_id: $('Claim Next Session Inbound').item.json.id, session_id: $('Claim Next Session Inbound').item.json.session_id, processing_owner: $execution.id, episode_semantics: $('Validate V4 Conversation Engine Response').item.json.episode_semantics }) }}"}},
+      "name": "Finalize Commercial Free Episode",
+      "id": "a97b37a9-8a36-42db-8db5-11a6e2e29bf3",
+      "type": "n8n-nodes-base.postgres", "typeVersion": 2.6, "position": [-8720,-1056],
+      "credentials":{"postgres":{"id":"gXJ1myheSM6x1XB8","name":"Postgres account"}},
+      "notes":"Atomically completes qualifying guidance, consumes once, and creates one canonical offer obligation."
+    },
+    {
+      "parameters":{"operation":"executeQuery","query":"SELECT * FROM public.claim_commercial_offer_dispatch($1::jsonb);","options":{"queryReplacement":"={{ JSON.stringify({ outbound_id: $json.offer_obligation_id, processing_owner: $execution.id }) }}"}},
+      "name":"Claim Commercial Offer Dispatch","id":"1d955cc8-5c79-44bc-a79a-64a8163691bc","type":"n8n-nodes-base.postgres","typeVersion":2.6,"position":[-8496,-1056],
+      "credentials":{"postgres":{"id":"gXJ1myheSM6x1XB8","name":"Postgres account"}},"notes":"Revalidates authorization and yields the one canonical body/key eligible for a provider call."
+    },
+    {
+      "parameters":{"rules":{"values":[{"conditions":{"options":{"caseSensitive":true,"leftValue":"","typeValidation":"strict","version":3},"conditions":[{"leftValue":"={{ $json.dispatch_state }}","rightValue":"dispatch","operator":{"type":"string","operation":"equals"}}],"combinator":"and"}}]},"options":{"fallbackOutput":"extra"}},
+      "name":"Route Commercial Offer Dispatch","id":"8779dbe0-3985-445c-a9ec-512b45fbc437","type":"n8n-nodes-base.switch","typeVersion":3.4,"position":[-8272,-1056]
+    },
+    {"parameters":{"from":"+18158698400","to":"={{ $json.session_id }}","toWhatsapp":true,"message":"={{ $json.body }}","options":{}},"type":"n8n-nodes-base.twilio","typeVersion":1,"position":[-8048,-1056],"id":"619f9875-9a80-4c0e-8225-85857a8fc9d1","name":"Send Commercial Offer","retryOnFail":false,"credentials":{"twilioApi":{"id":"mN6kQMStmYEFJKe1","name":"Twilio account"}},"continueOnFail":true,"onError":"continueRegularOutput"},
+    {"parameters":{"operation":"executeQuery","query":"WITH input AS (SELECT $1::jsonb p), updated AS (UPDATE public.messages m SET provider_message_sid=CASE WHEN input.p->>'provider_message_sid' ~ '^(SM|MM)[0-9a-fA-F]{32}$' THEN input.p->>'provider_message_sid' ELSE m.provider_message_sid END, delivery_status=CASE WHEN input.p->>'provider_message_sid' ~ '^(SM|MM)[0-9a-fA-F]{32}$' THEN 'accepted' WHEN input.p->>'error_code'='21617' THEN 'failed' ELSE 'unknown' END, metadata=m.metadata||jsonb_build_object('provider_acceptance_evidence',CASE WHEN input.p->>'provider_message_sid' ~ '^(SM|MM)[0-9a-fA-F]{32}$' THEN 'message_sid' WHEN input.p->>'error_code'='21617' THEN 'definitive_failure' ELSE 'reconciliation_required' END) FROM input WHERE m.idempotency_key=input.p->>'idempotency_key' AND m.metadata->>'commercial_offer_obligation'='true' RETURNING m.*) UPDATE public.conversation_commercial_access a SET initial_offer_state=CASE WHEN u.delivery_status='accepted' THEN 'accepted' WHEN u.delivery_status='failed' THEN 'failed' ELSE 'reconciliation_required' END,updated_at=now() FROM updated u WHERE a.initial_offer_outbound_id=u.id RETURNING u.*;","options":{"queryReplacement":"={{ JSON.stringify({ idempotency_key: $('Claim Commercial Offer Dispatch').item.json.idempotency_key, provider_message_sid: $json.sid || $json.messageSid || '', error_code: $json.code || $json.errorCode || '' }) }}"}},"name":"Persist Commercial Offer Delivery","id":"a8ca204b-2a1b-4f5b-8e40-b9245917e132","type":"n8n-nodes-base.postgres","typeVersion":2.6,"position":[-7824,-1056],"credentials":{"postgres":{"id":"gXJ1myheSM6x1XB8","name":"Postgres account"}},"notes":"Uses commercial offer identity only; it never updates or reopens the inbound turn."},
     {
       "parameters": {
         "options": {
@@ -8599,6 +8653,17 @@
       "main": [
         [
           {
+            "node": "Read V4 Commercial Episode Access",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read V4 Commercial Episode Access": {
+      "main": [
+        [
+          {
             "node": "Build V4 Conversation Engine Request",
             "type": "main",
             "index": 0
@@ -8701,7 +8766,7 @@
       "main": [
         [
           {
-            "node": "Mark Session Inbound Complete",
+            "node": "Route Commercial Episode Finalization",
             "type": "main",
             "index": 0
           }
@@ -8715,6 +8780,11 @@
         ]
       ]
     },
+    "Route Commercial Episode Finalization": {"main":[[{"node":"Finalize Commercial Free Episode","type":"main","index":0}],[{"node":"Mark Session Inbound Complete","type":"main","index":0}]]},
+    "Finalize Commercial Free Episode": {"main":[[{"node":"Claim Commercial Offer Dispatch","type":"main","index":0}]]},
+    "Claim Commercial Offer Dispatch": {"main":[[{"node":"Route Commercial Offer Dispatch","type":"main","index":0}]]},
+    "Route Commercial Offer Dispatch": {"main":[[{"node":"Send Commercial Offer","type":"main","index":0}]]},
+    "Send Commercial Offer": {"main":[[{"node":"Persist Commercial Offer Delivery","type":"main","index":0}]]},
     "Respond to V4 Chat": {
       "main": [
         [

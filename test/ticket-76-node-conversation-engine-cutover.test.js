@@ -63,19 +63,21 @@ test('V4 receives acquired textual claims after the durable media boundary', () 
   assert.deepEqual(outputs('Route Session Claim State', 2), ['End — Turn Already Owned']);
 });
 
-test('V4 builds a technical request from only claimed logical input, canonical history, and durable memory', () => {
+test('V4 builds a technical request from claimed input, canonical history, durable memory, and authoritative commercial access', () => {
   const history = [{ role: 'customer', text: 'Tengo pollo.' }, { role: 'assistant', text: '¿Qué más tienes?' }];
   const durable_memory = { allergies: ['cacahuate'], dietary_restrictions: ['cerdo'], preferences: ['le gusta el picante'] };
   const claimed = { id: UUID, session_id: 'synthetic-session', processing_order: 3, combined_body: 'Tengo pollo\ny calabacitas', body: 'Tengo pollo' };
-  const built = runCode('Build V4 Conversation Engine Request', { canonical_history: history, durable_memory }, target => {
-    assert.equal(target, 'Claim Next Session Inbound');
-    return claimed;
+  const commercial_episode = { feature_enabled: false, free_consumed: false, free_episode_inbound_id: null, grandfathered_trial_active: false, paid_active: false };
+  const built = runCode('Build V4 Conversation Engine Request', commercial_episode, target => {
+    if (target === 'Claim Next Session Inbound') return claimed;
+    assert.equal(target, 'Get V4 Conversation Context');
+    return { canonical_history: history, durable_memory };
   });
   assert.deepEqual(JSON.parse(JSON.stringify(built)), {
     request_id: UUID, session_id: 'synthetic-session', claimed_inbound_message_id: UUID,
-    processing_order: 3, current_message: 'Tengo pollo\ny calabacitas', canonical_history: history, durable_memory, media_context: null,
+    processing_order: 3, current_message: 'Tengo pollo\ny calabacitas', canonical_history: history, durable_memory, media_context: null, commercial_episode,
   });
-  assert.throws(() => runCode('Build V4 Conversation Engine Request', { canonical_history: history, durable_memory: { ...durable_memory, inventory: ['pollo'] } }, () => claimed), /CONVERSATION_V4_REQUEST_INVALID/);
+  assert.throws(() => runCode('Build V4 Conversation Engine Request', commercial_episode, target => target === 'Claim Next Session Inbound' ? claimed : { canonical_history: history, durable_memory: { ...durable_memory, inventory: ['pollo'] } }), /CONVERSATION_V4_REQUEST_INVALID/);
 });
 
 test('V4 canonical context query projects ledger-only chronological history and active durable memory', () => {
@@ -149,6 +151,7 @@ test('V4 n8n response validation preserves arbitrary natural language and valida
     request_id: UUID, model: 'gpt-6.1-sol', generation_status: 'generated',
     response: 'Con huauzontlez puedes hacer algo rico aunque la palabra esté escrita distinto.',
     memory_updates: [{ kind: 'preference', action: 'add', value: 'le gustan los huauzontles' }], memory_update_count: 1, proactive_outcome: 'open', proactive_outcome_status: 'valid',
+    episode_semantics: { interaction: 'same_episode_refinement', food_guidance: 'substantive', episode_relation: 'original_episode', safety_scope: 'none' },
   };
   const validated = runCode('Validate V4 Conversation Engine Response', { response }, target => {
     assert.equal(target, 'Build V4 Conversation Engine Request');

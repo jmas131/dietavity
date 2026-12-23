@@ -97,7 +97,8 @@ test('poller delegates durable-outbound reconciliation, concurrent ownership, an
   assert.match(claim.parameters.query, /NOT EXISTS \(\s*SELECT 1\s*FROM public\.messages AS outbound[\s\S]*outbound\.in_reply_to_id = turn\.anchor_id/);
   assert.deepEqual(outputs('Route Session Claim State'), ['Route Media Enrichment']);
   assert.deepEqual(outputs('Route Media Enrichment', 1), [v4Context.name]);
-  assert.deepEqual(outputs(v4Context.name), ['Build V4 Conversation Engine Request']);
+  assert.deepEqual(outputs(v4Context.name), ['Read V4 Commercial Episode Access']);
+  assert.deepEqual(outputs('Read V4 Commercial Episode Access'), ['Build V4 Conversation Engine Request']);
   assert.doesNotMatch(JSON.stringify(poller), /Reserve V4 Reply With Memory|Respond to V4 Chat|twilio/i);
 });
 

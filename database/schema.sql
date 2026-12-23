@@ -9529,4 +9529,84 @@ REVOKE ALL ON FUNCTION public.persist_media_enrichment(jsonb) FROM PUBLIC, anon,
 GRANT EXECUTE ON FUNCTION public.persist_media_enrichment(jsonb) TO service_role;
 REVOKE ALL ON FUNCTION public.finalize_media_image_admission(jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.finalize_media_image_admission(jsonb) TO service_role;
+
+-- Ticket 97B.2B commercial-episode schema (kept synchronized with the
+-- forward migration; this snapshot is not a production migration runner).
+CREATE TABLE public.conversation_commercial_access (
+  session_id text PRIMARY KEY, user_id uuid NULL REFERENCES public.users(id) ON DELETE SET NULL,
+  free_episode_inbound_id uuid NULL REFERENCES public.messages(id) ON DELETE RESTRICT,
+  free_consumed_at timestamptz NULL, initial_offer_inbound_id uuid NULL REFERENCES public.messages(id) ON DELETE RESTRICT,
+  initial_offer_outbound_id uuid NULL REFERENCES public.messages(id) ON DELETE RESTRICT,
+  initial_offer_state text NOT NULL DEFAULT 'none', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT conversation_commercial_access_consumption_check CHECK ((free_episode_inbound_id IS NULL) = (free_consumed_at IS NULL)),
+  CONSTRAINT conversation_commercial_access_offer_check CHECK (initial_offer_state IN ('none','obligated','reserved','accepted','failed','reconciliation_required','deferred'))
+);
+CREATE TABLE public.commercial_entitlements (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), session_id text NOT NULL, user_id uuid NULL REFERENCES public.users(id) ON DELETE SET NULL,
+  kind text NOT NULL, status text NOT NULL DEFAULT 'active', starts_at timestamptz NOT NULL, ends_at timestamptz NOT NULL,
+  source_reference text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), revoked_at timestamptz NULL,
+  CONSTRAINT commercial_entitlements_kind_check CHECK (kind IN ('promised_trial','paid_90_day')),
+  CONSTRAINT commercial_entitlements_status_check CHECK (status IN ('active','revoked','expired')),
+  CONSTRAINT commercial_entitlements_window_check CHECK (ends_at > starts_at), CONSTRAINT commercial_entitlements_source_uq UNIQUE (kind, source_reference)
+);
+CREATE INDEX conversation_commercial_access_user_idx ON public.conversation_commercial_access(user_id) WHERE user_id IS NOT NULL;
+CREATE INDEX commercial_entitlements_active_session_idx ON public.commercial_entitlements(session_id, starts_at, ends_at) WHERE status = 'active';
+CREATE INDEX commercial_entitlements_active_user_idx ON public.commercial_entitlements(user_id, starts_at, ends_at) WHERE status = 'active' AND user_id IS NOT NULL;
+ALTER TABLE public.conversation_commercial_access ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.conversation_commercial_access FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.commercial_entitlements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.commercial_entitlements FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.conversation_commercial_access, public.commercial_entitlements FROM PUBLIC, anon, authenticated, service_role;
+CREATE FUNCTION public.commercial_episode_feature_enabled() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$ SELECT COALESCE(current_setting('app.dietavity_commercial_episode_enabled', true), 'off') = 'on'; $$;
+CREATE FUNCTION public.read_conversation_commercial_episode(target_session_id text, target_user_id uuid DEFAULT NULL)
+RETURNS TABLE(feature_enabled boolean, free_consumed boolean, free_episode_inbound_id uuid, grandfathered_trial_active boolean, paid_active boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+  WITH access AS (SELECT * FROM public.conversation_commercial_access WHERE session_id = target_session_id), grants AS (
+    SELECT kind FROM public.commercial_entitlements WHERE status='active' AND starts_at<=now() AND ends_at>now() AND (session_id=target_session_id OR (target_user_id IS NOT NULL AND user_id=target_user_id))
+  ) SELECT public.commercial_episode_feature_enabled(), COALESCE((SELECT free_consumed_at IS NOT NULL FROM access),false), (SELECT free_episode_inbound_id FROM access), EXISTS(SELECT 1 FROM grants WHERE kind='promised_trial'), EXISTS(SELECT 1 FROM grants WHERE kind='paid_90_day');
+$$;
+CREATE FUNCTION public.finalize_commercial_free_episode(p jsonb) RETURNS TABLE(state text, offer_obligation_id uuid)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE inbound public.messages%ROWTYPE; access public.conversation_commercial_access%ROWTYPE; accepted boolean; offer_id uuid; can_offer boolean;
+BEGIN
+  IF jsonb_typeof(p)<>'object' OR NOT (p ?& ARRAY['inbound_message_id','session_id','processing_owner','episode_semantics']) OR EXISTS (SELECT 1 FROM jsonb_object_keys(p) k WHERE k NOT IN ('inbound_message_id','session_id','processing_owner','episode_semantics')) OR p->'episode_semantics' IS DISTINCT FROM '{"interaction":"new_food_decision","food_guidance":"substantive","episode_relation":"new","safety_scope":"none"}'::jsonb THEN RAISE EXCEPTION 'COMMERCIAL_FINALIZE_INVALID'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended(p->>'session_id',17)); SELECT * INTO inbound FROM public.messages WHERE id=(p->>'inbound_message_id')::uuid AND session_id=p->>'session_id' AND direction='inbound' FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'COMMERCIAL_FINALIZE_INBOUND_INVALID'; END IF;
+  INSERT INTO public.conversation_commercial_access(session_id,user_id) VALUES(inbound.session_id,inbound.user_id) ON CONFLICT(session_id) DO NOTHING; SELECT * INTO access FROM public.conversation_commercial_access WHERE session_id=inbound.session_id FOR UPDATE;
+  IF NOT public.commercial_episode_feature_enabled() OR EXISTS(SELECT 1 FROM public.commercial_entitlements e WHERE e.status='active' AND e.starts_at<=now() AND e.ends_at>now() AND (e.session_id=inbound.session_id OR (inbound.user_id IS NOT NULL AND e.user_id=inbound.user_id))) THEN RETURN QUERY SELECT 'not_free_candidate'::text,NULL::uuid; RETURN; END IF;
+  IF access.free_episode_inbound_id IS NOT NULL THEN RETURN QUERY SELECT 'already_finalized'::text,access.initial_offer_outbound_id; RETURN; END IF;
+  SELECT NOT EXISTS(SELECT 1 FROM public.messages part WHERE part.in_reply_to_id=inbound.id AND part.direction='outbound' AND NOT(part.delivery_status IN ('accepted','scheduled','sent','delivered') AND (part.provider_message_sid ~ '^(SM|MM)[0-9a-fA-F]{32}$' OR part.metadata->>'provider_acceptance_evidence'='message_sid'))) AND EXISTS(SELECT 1 FROM public.messages part WHERE part.in_reply_to_id=inbound.id AND part.direction='outbound') INTO accepted;
+  IF accepted IS NOT TRUE THEN RETURN QUERY SELECT 'guidance_not_accepted'::text,NULL::uuid; RETURN; END IF;
+  UPDATE public.messages SET processing_owner=NULL,processing_lease_until=NULL,processing_completed_at=now(),processing_outcome='completed',metadata=metadata||jsonb_build_object('session_ordering_state','completed','commercial_free_episode_consumed_at',now()) WHERE COALESCE(metadata->>'turn_anchor_id',id::text)=inbound.id::text AND processing_completed_at IS NULL AND processing_owner=p->>'processing_owner';
+  SELECT NOT EXISTS(SELECT 1 FROM public.messages newer WHERE newer.session_id=inbound.session_id AND newer.direction='inbound' AND newer.processing_order>inbound.processing_order) AND NOT EXISTS(SELECT 1 FROM public.whatsapp_proactive_suppressions s WHERE s.whatsapp_identity=inbound.session_id) INTO can_offer;
+  IF can_offer THEN
+    INSERT INTO public.messages(user_id,session_id,direction,body,message_kind,provider,idempotency_key,in_reply_to_id,delivery_status,metadata,assistant_response) VALUES(inbound.user_id,inbound.session_id,'outbound','Ya usaste tu episodio gratuito. Puedes activar 90 días por $499 MXN con pago único, sin renovación automática. ¿Quieres que te explique cómo activarlo?','sales_deterministic','twilio','commercial-initial-offer:'||inbound.id::text,inbound.id,'pending',jsonb_build_object('logical_reply_key','commercial-initial-offer:'||inbound.id::text,'part_index',1,'part_count',1,'commercial_offer_obligation',true),'Ya usaste tu episodio gratuito. Puedes activar 90 días por $499 MXN con pago único, sin renovación automática. ¿Quieres que te explique cómo activarlo?') ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO UPDATE SET idempotency_key=EXCLUDED.idempotency_key RETURNING id INTO offer_id;
+    UPDATE public.conversation_commercial_access SET free_episode_inbound_id=inbound.id,free_consumed_at=now(),initial_offer_inbound_id=inbound.id,initial_offer_outbound_id=offer_id,initial_offer_state='obligated',updated_at=now() WHERE session_id=inbound.session_id;
+    RETURN QUERY SELECT 'consumed_offer_obligated'::text,offer_id;
+  END IF;
+  UPDATE public.conversation_commercial_access SET free_episode_inbound_id=inbound.id,free_consumed_at=now(),initial_offer_inbound_id=inbound.id,initial_offer_state='deferred',updated_at=now() WHERE session_id=inbound.session_id;
+  RETURN QUERY SELECT 'consumed_offer_deferred'::text,NULL::uuid;
+END; $$;
+REVOKE ALL ON FUNCTION public.commercial_episode_feature_enabled(), public.read_conversation_commercial_episode(text,uuid), public.finalize_commercial_free_episode(jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.read_conversation_commercial_episode(text,uuid), public.finalize_commercial_free_episode(jsonb) TO service_role;
+CREATE FUNCTION public.claim_commercial_offer_dispatch(p jsonb)
+RETURNS TABLE(dispatch_state text, outbound_id uuid, session_id text, body text, idempotency_key text, dispatch_token text)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE offer public.messages%ROWTYPE; access public.conversation_commercial_access%ROWTYPE; token text;
+BEGIN
+  IF jsonb_typeof(p)<>'object' OR NOT(p ?& ARRAY['outbound_id','processing_owner']) OR EXISTS(SELECT 1 FROM jsonb_object_keys(p) k WHERE k NOT IN ('outbound_id','processing_owner')) OR NULLIF(btrim(p->>'processing_owner'),'') IS NULL THEN RAISE EXCEPTION 'COMMERCIAL_OFFER_CLAIM_INVALID'; END IF;
+  SELECT * INTO offer FROM public.messages WHERE id=(p->>'outbound_id')::uuid AND direction='outbound' AND metadata->>'commercial_offer_obligation'='true' FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'COMMERCIAL_OFFER_UNKNOWN'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended(offer.session_id,17)); SELECT * INTO access FROM public.conversation_commercial_access WHERE session_id=offer.session_id FOR UPDATE;
+  IF offer.delivery_status IN ('accepted','scheduled','sent','delivered') AND (offer.provider_message_sid ~ '^(SM|MM)[0-9a-fA-F]{32}$' OR offer.metadata->>'provider_acceptance_evidence'='message_sid') THEN UPDATE public.conversation_commercial_access SET initial_offer_state='accepted',updated_at=now() WHERE session_id=offer.session_id; RETURN QUERY SELECT 'accepted'::text,offer.id,offer.session_id,offer.body,offer.idempotency_key,NULL::text; RETURN; END IF;
+  IF NOT public.commercial_episode_feature_enabled() OR EXISTS(SELECT 1 FROM public.whatsapp_proactive_suppressions s WHERE s.whatsapp_identity=offer.session_id) OR EXISTS(SELECT 1 FROM public.messages newer WHERE newer.session_id=offer.session_id AND newer.direction='inbound' AND newer.processing_order>(SELECT processing_order FROM public.messages WHERE id=offer.in_reply_to_id)) OR EXISTS(SELECT 1 FROM public.commercial_entitlements e WHERE e.status='active' AND e.starts_at<=now() AND e.ends_at>now() AND (e.session_id=offer.session_id OR (offer.user_id IS NOT NULL AND e.user_id=offer.user_id))) THEN UPDATE public.messages SET delivery_status='failed',metadata=metadata||jsonb_build_object('commercial_offer_suppressed_at',now(),'commercial_offer_suppression','authorization_changed') WHERE id=offer.id AND delivery_status='pending'; UPDATE public.conversation_commercial_access SET initial_offer_state='deferred',updated_at=now() WHERE session_id=offer.session_id; RETURN QUERY SELECT 'suppressed'::text,offer.id,offer.session_id,offer.body,offer.idempotency_key,NULL::text; RETURN; END IF;
+  IF offer.delivery_status='failed' AND offer.metadata->>'provider_error_code'='21617' AND NOT(offer.metadata ? 'commercial_offer_redispatch_token') THEN token:=gen_random_uuid()::text; UPDATE public.messages SET delivery_status='pending',metadata=metadata||jsonb_build_object('commercial_offer_redispatch_token',token,'commercial_offer_claimed_at',now()) WHERE id=offer.id;
+  ELSIF offer.delivery_status='pending' AND offer.provider_message_sid IS NULL AND NOT(offer.metadata ? 'commercial_offer_dispatch_token') THEN token:=gen_random_uuid()::text; UPDATE public.messages SET metadata=metadata||jsonb_build_object('commercial_offer_dispatch_token',token,'commercial_offer_claimed_at',now()) WHERE id=offer.id;
+  ELSE UPDATE public.conversation_commercial_access SET initial_offer_state='reconciliation_required',updated_at=now() WHERE session_id=offer.session_id; RETURN QUERY SELECT 'reconciliation_required'::text,offer.id,offer.session_id,offer.body,offer.idempotency_key,NULL::text; RETURN;
+  END IF;
+  UPDATE public.conversation_commercial_access SET initial_offer_state='reserved',updated_at=now() WHERE session_id=offer.session_id; RETURN QUERY SELECT 'dispatch'::text,offer.id,offer.session_id,offer.body,offer.idempotency_key,token;
+END; $$;
+CREATE FUNCTION public.find_commercial_offer_recovery() RETURNS TABLE(outbound_id uuid) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $$ SELECT m.id FROM public.messages m JOIN public.conversation_commercial_access a ON a.initial_offer_outbound_id=m.id WHERE m.direction='outbound' AND m.metadata->>'commercial_offer_obligation'='true' AND m.delivery_status IN ('pending','failed') AND a.initial_offer_state IN ('obligated','reserved') ORDER BY m.timestamp,m.id; $$;
+REVOKE ALL ON FUNCTION public.claim_commercial_offer_dispatch(jsonb),public.find_commercial_offer_recovery() FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.claim_commercial_offer_dispatch(jsonb),public.find_commercial_offer_recovery() TO service_role;
 \unrestrict ppu74BOdonNyZyvQ1U6cB7AsrlN63zjij6QTTwrXCdDQSPmjOr4fqSPvDrywIwa

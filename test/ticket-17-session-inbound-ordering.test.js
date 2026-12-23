@@ -573,7 +573,8 @@ test('canonical outbound linkage follows the claimed inbound, not trigger comple
 test('published V4 cutover routes acquired turns through the claim boundary', () => {
   assert.deepEqual(outputs('Route Session Claim State', 0), ['Route Media Enrichment']);
   assert.deepEqual(outputs('Route Media Enrichment', 1), ['Get V4 Conversation Context']);
-  assert.deepEqual(outputs('Get V4 Conversation Context'), ['Build V4 Conversation Engine Request']);
+  assert.deepEqual(outputs('Get V4 Conversation Context'), ['Read V4 Commercial Episode Access']);
+  assert.deepEqual(outputs('Read V4 Commercial Episode Access'), ['Build V4 Conversation Engine Request']);
   assert.deepEqual(outputs('Build V4 Conversation Engine Request'), ['Call V4 Conversation Engine']);
 });
 

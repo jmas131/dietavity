@@ -14,7 +14,7 @@ function credential(node, type) { const value = node.credentials?.[type]; assert
 test('Ticket 93 canonical Sales Engine is structurally valid and explicitly inactive', () => {
   assert.equal(workflow.name, 'Dietavity Sales Engine (Ticket 10)');
   assert.equal(workflow.active, false);
-  assert.equal(workflow.nodes.length, 246);
+  assert.equal(workflow.nodes.length, 247);
   assert.equal(new Set(workflow.nodes.map(node => node.id)).size, workflow.nodes.length, 'node IDs must be unique');
   assert.equal(nodes.size, workflow.nodes.length, 'node names must be unique');
   for (const source of Object.keys(workflow.connections)) assert.ok(nodes.has(source), `unknown connection source: ${source}`);
