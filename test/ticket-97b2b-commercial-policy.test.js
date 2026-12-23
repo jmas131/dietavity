@@ -74,3 +74,10 @@ test('Ticket 97B.2B offer dispatch has one durable claim and fails closed on cha
   assert.match(source, /commercial_offer_suppression/);
   assert.match(source, /reconciliation_required/);
 });
+
+test('Ticket 97B.2B finalizer rejects cross-episode idempotency replay', () => {
+  const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'database/migrations/20261223_ticket_97b2b_commercial_episode.sql'), 'utf8');
+  assert.match(source, /access\.free_episode_inbound_id = inbound\.id/);
+  assert.match(source, /COMMERCIAL_FINALIZE_EPISODE_MISMATCH/);
+  assert.match(source, /COMMERCIAL_FINALIZE_PARTIAL_COMPLETION/);
+});

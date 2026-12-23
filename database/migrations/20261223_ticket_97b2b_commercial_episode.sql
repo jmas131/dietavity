@@ -84,7 +84,10 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'COMMERCIAL_FINALIZE_INBOUND_INVALID'; END IF;
   INSERT INTO public.conversation_commercial_access(session_id,user_id) VALUES(inbound.session_id,inbound.user_id) ON CONFLICT (session_id) DO NOTHING;
   SELECT * INTO access FROM public.conversation_commercial_access WHERE session_id=inbound.session_id FOR UPDATE;
-  IF access.free_episode_inbound_id IS NOT NULL THEN RETURN QUERY SELECT 'already_finalized'::text, access.initial_offer_outbound_id; RETURN; END IF;
+  IF access.free_episode_inbound_id IS NOT NULL THEN
+    IF access.free_episode_inbound_id = inbound.id THEN RETURN QUERY SELECT 'already_finalized'::text, access.initial_offer_outbound_id; RETURN; END IF;
+    RAISE EXCEPTION 'COMMERCIAL_FINALIZE_EPISODE_MISMATCH';
+  END IF;
   IF inbound.processing_completed_at IS NOT NULL OR inbound.processing_owner IS DISTINCT FROM p->>'processing_owner' OR inbound.processing_lease_until IS NULL OR inbound.processing_lease_until<=now() THEN RAISE EXCEPTION 'COMMERCIAL_FINALIZE_NOT_OWNED'; END IF;
   IF inbound.metadata->'commercial_candidate' IS DISTINCT FROM '{"version":"97b2b-v1","kind":"first_free_food_episode"}'::jsonb THEN
     RETURN QUERY SELECT 'not_free_candidate'::text, NULL::uuid; RETURN;
