@@ -81,3 +81,13 @@ test('Ticket 97B.2B finalizer rejects cross-episode idempotency replay', () => {
   assert.match(source, /COMMERCIAL_FINALIZE_EPISODE_MISMATCH/);
   assert.match(source, /COMMERCIAL_FINALIZE_PARTIAL_COMPLETION/);
 });
+
+test('Ticket 97B.2B finalizer retains canonical multipart acceptance terms', () => {
+  const fs = require('node:fs'); const path = require('node:path');
+  const canonical = require('../lib/logical-reply').fullyAcceptedSql('inbound.id').replace(/\s+/g, '');
+  for (const file of ['database/migrations/20261223_ticket_97b2b_commercial_episode.sql', 'database/schema.sql']) {
+    const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8').replace(/\s+/g, '');
+    for (const term of ['logical_reply_key','provider_acceptance_evidence','COUNT(DISTINCTlr.part_index)','LPAD(lr.part_index::text,3', 'all_acceptedISNOTTRUE']) assert.ok(source.includes(term), file);
+    assert.ok(canonical.includes('all_acceptedISNOTTRUE'));
+  }
+});
