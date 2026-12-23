@@ -77,12 +77,14 @@ RETURNS TABLE(state text, offer_obligation_id uuid)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE inbound public.messages%ROWTYPE; access public.conversation_commercial_access%ROWTYPE; accepted boolean; offer_id uuid; can_offer boolean;
 BEGIN
-  IF jsonb_typeof(p) <> 'object' OR NOT (p ?& ARRAY['inbound_message_id','session_id','processing_owner','episode_semantics'])
-    OR EXISTS (SELECT 1 FROM jsonb_object_keys(p) k WHERE k NOT IN ('inbound_message_id','session_id','processing_owner','episode_semantics'))
-    OR p->'episode_semantics' IS DISTINCT FROM '{"interaction":"new_food_decision","food_guidance":"substantive","episode_relation":"new","safety_scope":"none"}'::jsonb THEN RAISE EXCEPTION 'COMMERCIAL_FINALIZE_INVALID'; END IF;
+  IF jsonb_typeof(p) <> 'object' OR NOT (p ?& ARRAY['inbound_message_id','session_id','processing_owner'])
+    OR EXISTS (SELECT 1 FROM jsonb_object_keys(p) k WHERE k NOT IN ('inbound_message_id','session_id','processing_owner')) THEN RAISE EXCEPTION 'COMMERCIAL_FINALIZE_INVALID'; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended(p->>'session_id', 17));
   SELECT * INTO inbound FROM public.messages WHERE id=(p->>'inbound_message_id')::uuid AND session_id=p->>'session_id' AND direction='inbound' FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'COMMERCIAL_FINALIZE_INBOUND_INVALID'; END IF;
+  IF inbound.metadata->'commercial_candidate' IS DISTINCT FROM '{"version":"97b2b-v1","kind":"first_free_food_episode"}'::jsonb THEN
+    RETURN QUERY SELECT 'not_free_candidate'::text, NULL::uuid; RETURN;
+  END IF;
   INSERT INTO public.conversation_commercial_access(session_id,user_id) VALUES(inbound.session_id,inbound.user_id) ON CONFLICT (session_id) DO NOTHING;
   SELECT * INTO access FROM public.conversation_commercial_access WHERE session_id=inbound.session_id FOR UPDATE;
   IF NOT public.commercial_episode_feature_enabled() OR EXISTS (
@@ -166,8 +168,27 @@ RETURNS TABLE(outbound_id uuid) LANGUAGE sql STABLE SECURITY DEFINER SET search_
   ORDER BY m.timestamp,m.id;
 $$;
 
-REVOKE ALL ON FUNCTION public.commercial_episode_feature_enabled(), public.read_conversation_commercial_episode(text,uuid), public.finalize_commercial_free_episode(jsonb), public.claim_commercial_offer_dispatch(jsonb), public.find_commercial_offer_recovery() FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.read_conversation_commercial_episode(text,uuid), public.finalize_commercial_free_episode(jsonb), public.claim_commercial_offer_dispatch(jsonb), public.find_commercial_offer_recovery() TO service_role;
+-- The candidate is durable ledger state, not an execution-local model result.
+-- The existing reservation remains the sole owner/lease and multipart gate.
+CREATE FUNCTION public.reserve_conversation_v4_reply_with_commercial_candidate(p jsonb)
+RETURNS SETOF public.messages LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+DECLARE candidate boolean; inbound_id uuid;
+BEGIN
+  IF jsonb_typeof(p)<>'object' OR NOT(p ? 'commercial_candidate') OR jsonb_typeof(p->'commercial_candidate')<>'boolean'
+    OR EXISTS(SELECT 1 FROM jsonb_object_keys(p) k WHERE k NOT IN ('in_reply_to_id','session_id','processing_owner','base_idempotency_key','logical_body','message_kind','parts','memory_updates','user_id','proactive_outcome','proactive_outcome_status','commercial_candidate')) THEN RAISE EXCEPTION 'COMMERCIAL_RESERVATION_INVALID'; END IF;
+  candidate:= (p->>'commercial_candidate')::boolean; inbound_id:=(p->>'in_reply_to_id')::uuid;
+  PERFORM public.reserve_conversation_v4_reply_with_proactive_eligibility(p-'commercial_candidate');
+  IF candidate AND public.commercial_episode_feature_enabled() THEN
+    UPDATE public.messages SET metadata=metadata||jsonb_build_object('commercial_candidate',jsonb_build_object('version','97b2b-v1','kind','first_free_food_episode'))
+    WHERE id=inbound_id AND direction='inbound' AND session_id=p->>'session_id' AND processing_owner=p->>'processing_owner' AND processing_completed_at IS NULL AND processing_lease_until>now();
+    IF NOT FOUND THEN RAISE EXCEPTION 'COMMERCIAL_RESERVATION_NOT_OWNED'; END IF;
+  END IF;
+  RETURN QUERY SELECT * FROM public.messages WHERE in_reply_to_id=inbound_id AND direction='outbound' ORDER BY (metadata->>'part_index')::integer;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.commercial_episode_feature_enabled(), public.read_conversation_commercial_episode(text,uuid), public.finalize_commercial_free_episode(jsonb), public.claim_commercial_offer_dispatch(jsonb), public.find_commercial_offer_recovery(), public.reserve_conversation_v4_reply_with_commercial_candidate(jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.read_conversation_commercial_episode(text,uuid), public.finalize_commercial_free_episode(jsonb), public.claim_commercial_offer_dispatch(jsonb), public.find_commercial_offer_recovery(), public.reserve_conversation_v4_reply_with_commercial_candidate(jsonb) TO service_role;
 COMMENT ON TABLE public.conversation_commercial_access IS 'Authoritative session-scoped free-episode and initial-offer state; never inferred from conversation text.';
 COMMENT ON TABLE public.commercial_entitlements IS 'Backend-only verified paid or grandfathered access grants; payment processing remains separate.';
 COMMIT;
