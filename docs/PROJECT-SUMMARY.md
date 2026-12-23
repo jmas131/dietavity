@@ -1,6 +1,6 @@
 # Dietavity — Project Summary
 
-**Updated:** 2026-12-21
+**Updated:** 2026-12-23
 **Purpose:** Primary technical and product handoff for future ChatGPT/Codex work. This summary distinguishes verified production state from repository-only work and proposals.
 
 ## Current product
@@ -11,11 +11,34 @@ Dietavity is a WhatsApp nutrition and food-decision assistant for people using G
 | --- | --- |
 | Customer experience | WhatsApp-first V4 conversation engine; no current customer portal. |
 | Acquisition | Meta Click-to-WhatsApp. |
-| Trial | Approximately one free week, initially operated manually while value and repeat use are validated. |
-| Monetization | Not implemented. A prepaid willingness-to-pay/paywall experiment is planned; recurring subscription billing and automatic renewal are not current product capabilities. |
+| Trial | The approved experiment is one meaningful food-decision episode free; it is not implemented or deployed. Previously promised free trials remain honored. |
+| Monetization | The approved experiment is 499 MXN for 90 days as a one-time payment with no automatic renewal. It is not implemented, deployed, or publicly activated. |
 | Medical boundary | General nutrition support only. Do not prescribe, sell, supply, or modify medication, dose, or treatment. |
 
 The historical 28-day meal-plan/PDF/portal/Stripe-checkout product, subscription concepts, and longevity positioning remain technical and commercial history. They are not the current offer, customer journey, or claim set. Do not let retained legacy workflows cause the V4 product to promise plans, PDFs, checkout, a subscription, or medication services.
+
+### Ticket 97B.1 — approved commercial specification, not implemented
+
+[`TICKET-97B1-COMMERCIAL-RULES.md`](TICKET-97B1-COMMERCIAL-RULES.md) records
+the approved one-free-episode/90-day-prepaid experiment. Its conceptual access
+states (`free_available`, `free_consumed`, `paid_active`, and `paid_expired`)
+are not an approved schema. Commercial authority must be deterministic; pending
+payment cannot activate access, expiration cannot restore the free allowance,
+and the LLM cannot decide price, payment, entitlement, or expiration.
+
+Allowance consumption requires normal processing completion and durable provider
+acceptance of every recommendation part. Failed, superseded, or ambiguous
+outcomes do not consume it before reconciliation. Provider acceptance is not
+proof of handset delivery; a later confirmed non-delivery correction policy is
+reserved for Ticket 97B.2. The experiment permits refinements to the original
+episode after consumption, but gates a new independent food decision.
+
+Paid proactive contact remains subject to Ticket 98 safeguards; routine
+nutritional proactive contact is suppressed after free consumption or paid
+expiry. Honor previously promised trials and do not retroactively consume
+historical free allowances. The public paywall remains inactive until the
+payment and entitlement paths are operational and refund, dispute, cancellation,
+and final checkout policies are resolved.
 
 ## Production architecture and invariants
 
@@ -131,7 +154,10 @@ Important measurement limits:
 - Recent evidence supports that early V4 conversations and proactive follow-up mechanics are useful enough to continue learning, not a conclusion about retention, conversion, willingness to pay, or product-market fit.
 - Proactive follow-up has measurement and sample-size limits. It must remain non-commercial, identity-scoped, opt-out aware, and independently eligible; do not interpret a sent message or model classification as engagement lift.
 
-The next commercial test is a measured willingness-to-pay/paywall experiment after usable trial/engagement evidence. It is proposed/awaiting validation—not a current paywall, purchase flow, recurring subscription, or billing system.
+The approved next commercial test is specified in Ticket 97B.1. It is not a
+current paywall, purchase flow, recurring subscription, or billing system; no
+public activation is authorized until its operational and policy prerequisites
+are met.
 
 ## Status and priorities
 
@@ -156,7 +182,8 @@ The next commercial test is a measured willingness-to-pay/paywall experiment aft
 
 ### Proposed or awaiting validation
 
-- Willingness-to-pay/paywall experiment and any prepaid offer.
+- Ticket 97B.1 implementation: entitlement/payment path, paywall, and prepaid
+  offer remain unimplemented and publicly inactive.
 - Retention, conversion, and proactive-engagement hypotheses beyond the currently bounded measurement.
 - Public voice-note rollout.
 
