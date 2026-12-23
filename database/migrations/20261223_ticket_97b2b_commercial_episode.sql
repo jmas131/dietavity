@@ -75,13 +75,13 @@ $$;
 CREATE FUNCTION public.finalize_commercial_free_episode(p jsonb)
 RETURNS TABLE(state text, offer_obligation_id uuid)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
-DECLARE inbound public.messages%ROWTYPE; access public.conversation_commercial_access%ROWTYPE; accepted boolean; offer_id uuid; can_offer boolean;
+DECLARE inbound public.messages%ROWTYPE; access public.conversation_commercial_access%ROWTYPE; accepted boolean; offer_id uuid; can_offer boolean; required_members integer; completed_members integer;
 BEGIN
   IF jsonb_typeof(p) <> 'object' OR NOT (p ?& ARRAY['inbound_message_id','session_id','processing_owner'])
     OR EXISTS (SELECT 1 FROM jsonb_object_keys(p) k WHERE k NOT IN ('inbound_message_id','session_id','processing_owner')) THEN RAISE EXCEPTION 'COMMERCIAL_FINALIZE_INVALID'; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended(p->>'session_id', 17));
   SELECT * INTO inbound FROM public.messages WHERE id=(p->>'inbound_message_id')::uuid AND session_id=p->>'session_id' AND direction='inbound' FOR UPDATE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'COMMERCIAL_FINALIZE_INBOUND_INVALID'; END IF;
+  IF NOT FOUND OR inbound.processing_completed_at IS NOT NULL OR inbound.processing_owner IS DISTINCT FROM p->>'processing_owner' OR inbound.processing_lease_until IS NULL OR inbound.processing_lease_until<=now() THEN RAISE EXCEPTION 'COMMERCIAL_FINALIZE_NOT_OWNED'; END IF;
   IF inbound.metadata->'commercial_candidate' IS DISTINCT FROM '{"version":"97b2b-v1","kind":"first_free_food_episode"}'::jsonb THEN
     RETURN QUERY SELECT 'not_free_candidate'::text, NULL::uuid; RETURN;
   END IF;
@@ -95,14 +95,16 @@ BEGIN
   IF access.free_episode_inbound_id IS NOT NULL THEN
     RETURN QUERY SELECT 'already_finalized'::text, access.initial_offer_outbound_id; RETURN;
   END IF;
-  SELECT NOT EXISTS (
+  SELECT EXISTS (SELECT 1 FROM public.messages part WHERE part.in_reply_to_id=inbound.id AND part.direction='outbound') AND NOT EXISTS (
     SELECT 1 FROM public.messages part WHERE part.in_reply_to_id=inbound.id AND part.direction='outbound'
-      AND NOT (part.delivery_status IN ('accepted','scheduled','sent','delivered')
-        AND (part.provider_message_sid ~ '^(SM|MM)[0-9a-fA-F]{32}$' OR part.metadata->>'provider_acceptance_evidence'='message_sid'))
-  ) AND EXISTS (SELECT 1 FROM public.messages part WHERE part.in_reply_to_id=inbound.id AND part.direction='outbound') INTO accepted;
+      AND (part.session_id IS DISTINCT FROM inbound.session_id OR part.metadata->>'logical_reply_key' IS NULL OR (part.metadata->>'part_count') !~ '^[1-9][0-9]{0,2}$' OR (part.metadata->>'part_index') !~ '^[1-9][0-9]{0,2}$' OR part.delivery_status NOT IN ('accepted','scheduled','sent','delivered') OR NOT (part.provider_message_sid ~ '^(SM|MM)[0-9a-fA-F]{32}$' OR part.metadata->>'provider_acceptance_evidence'='message_sid'))
+  ) AND NOT EXISTS (SELECT 1 FROM public.messages part WHERE part.in_reply_to_id=inbound.id AND part.direction='outbound' GROUP BY part.metadata->>'logical_reply_key' HAVING count(*)<>min((part.metadata->>'part_count')::integer) OR count(DISTINCT (part.metadata->>'part_index')::integer)<>min((part.metadata->>'part_count')::integer) OR min((part.metadata->>'part_index')::integer)<>1 OR max((part.metadata->>'part_index')::integer)<>min((part.metadata->>'part_count')::integer)) INTO accepted;
   IF accepted IS NOT TRUE THEN RETURN QUERY SELECT 'guidance_not_accepted'::text, NULL::uuid; RETURN; END IF;
+  SELECT count(*) INTO required_members FROM public.messages WHERE direction='inbound' AND COALESCE(metadata->>'turn_anchor_id',id::text)=inbound.id::text;
   UPDATE public.messages SET processing_owner=NULL, processing_lease_until=NULL, processing_completed_at=now(), processing_outcome='completed', metadata=metadata||jsonb_build_object('session_ordering_state','completed','commercial_free_episode_consumed_at',now())
   WHERE COALESCE(metadata->>'turn_anchor_id',id::text)=inbound.id::text AND processing_completed_at IS NULL AND processing_owner=p->>'processing_owner';
+  GET DIAGNOSTICS completed_members=ROW_COUNT;
+  IF completed_members<>required_members THEN RAISE EXCEPTION 'COMMERCIAL_FINALIZE_PARTIAL_COMPLETION'; END IF;
   SELECT NOT EXISTS (SELECT 1 FROM public.messages newer WHERE newer.session_id=inbound.session_id AND newer.direction='inbound' AND newer.processing_order>inbound.processing_order)
     AND NOT EXISTS (SELECT 1 FROM public.whatsapp_proactive_suppressions s WHERE s.whatsapp_identity=inbound.session_id) INTO can_offer;
   IF can_offer THEN
