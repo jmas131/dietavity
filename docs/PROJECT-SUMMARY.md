@@ -1,6 +1,6 @@
 # Dietavity — Project Summary
 
-**Updated:** 2026-11-03
+**Updated:** 2026-12-23
 **Current phase:** WhatsApp-first market validation for a V4 food-decision assistant, initially for people using GLP-1 medication.
 **Purpose:** Authoritative handoff for a new ChatGPT/Codex session. The current-product and V4 sections override all historical material below.
 
@@ -22,23 +22,45 @@ Dietavity helps a person make a safe, practical food decision in the moment. In 
 | Customer interface | WhatsApp; there is no current customer portal experience. |
 | Initial audience | People using GLP-1 medication. |
 | Acquisition | Meta Click-to-WhatsApp campaigns. |
-| Trial | One week free; manually operated while usage is validated. |
-| Paid model | Three months prepaid is a future hypothesis only; no subscription or automatic renewal is implemented. |
+| Trial | The approved experiment is one meaningful food-decision episode free; it is not yet implemented or deployed. Previously promised free trials remain honored. |
+| Paid model | The approved experiment is 499 MXN for 90 days as a one-time payment with no automatic renewal. It is not implemented, deployed, or publicly activated. |
 | Medical boundary | Nutrition support only—never prescribe, sell, supply, or modify medication, dose, or treatment. |
 | Market evidence | The campaign has resumed. Early real-user V4 conversations are behaving quite well; no metrics, retention, conversion, willingness-to-pay, or product-market-fit conclusion is established. |
 
-The current job is commercial and product learning, not platform expansion. Freeze discretionary engineering. Change production only for a safety issue, technical failure, material operational risk, or repeated severe defect evidenced in real use.
+The current job is commercial and product learning, not platform expansion. The
+Ticket 97B.1 commercial experiment is an approved specification, not an
+entitlement, payment, checkout, paywall, or production change. Its public
+activation remains blocked until payment and entitlement paths are operational
+and refund, dispute, cancellation, and final checkout policies are resolved.
 
 ```text
 Meta Click-to-WhatsApp
 → WhatsApp conversation
-→ useful food decision
-→ one-week manual trial / repeat use
-→ evidence of willingness to pay
-→ test the future prepaid hypothesis
+→ one meaningful free food-decision episode
+→ initial paid offer after the delivered recommendation
+→ verified one-time payment
+→ 90 days of paid access
 ```
 
-Do not represent a portal, a 28-day plan, PDFs, checkout, a subscription, a medication service, or an automated paid offer as available today.
+Do not represent a portal, a 28-day plan, PDFs, checkout, a subscription, a
+medication service, or an automated paid offer as available today. The
+approved experiment does not authorize public payment acceptance before its
+operational prerequisites are met.
+
+### Ticket 97B.1 — approved commercial specification, not implemented
+
+[`TICKET-97B1-COMMERCIAL-RULES.md`](TICKET-97B1-COMMERCIAL-RULES.md) records
+the approved one-free-episode/90-day-prepaid experiment. Its conceptual access
+states (`free_available`, `free_consumed`, `paid_active`, and `paid_expired`)
+are not an approved schema. Commercial authority must be deterministic; pending
+payment cannot activate access, expiration cannot restore the free allowance,
+and the LLM cannot decide price, payment, entitlement, or expiration.
+
+The experiment permits refinements to the original episode after consumption,
+but gates a new independent food decision. Paid proactive contact remains
+subject to the existing Ticket 98 safeguards; routine nutritional proactive
+contact is suppressed after free consumption or paid expiry. Honor previously
+promised trials and do not retroactively consume historical free allowances.
 
 ## V4 production architecture — authoritative
 
