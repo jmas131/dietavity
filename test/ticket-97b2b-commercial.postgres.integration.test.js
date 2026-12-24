@@ -10,7 +10,7 @@ const url = process.env.LOCAL_SUPABASE_DB_URL;
 const psql = process.env.PSQL_BIN || '/opt/homebrew/opt/libpq/bin/psql';
 const migration = path.join(__dirname, '..', 'database/migrations/20261223_ticket_97b2b_commercial_episode.sql');
 const local = value => /^postgres(?:ql)?:\/\/[^@]+@(?:127\.0\.0\.1|localhost):55439\/dietavity_97b2b_test(?:\?|$)/.test(value || '');
-function run(sql) { const r = spawnSync(psql, [url, '-X', '-v', 'ON_ERROR_STOP=1'], { input: sql, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout; }
+function run(sql) { const r = spawnSync(psql, [url, '-X', '-A', '-t', '-v', 'ON_ERROR_STOP=1'], { input: sql, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout; }
 
 test('Ticket 97B.2B commercial finalization and offer claims are transactional', { skip: !url ? 'LOCAL_SUPABASE_DB_URL is required' : false }, () => {
   assert.equal(local(url), true, 'requires dedicated dietavity_97b2b_test container on 127.0.0.1:55439');
@@ -20,5 +20,8 @@ test('Ticket 97B.2B commercial finalization and offer claims are transactional',
   const output = run(`SET app.dietavity_commercial_episode_enabled='on'; INSERT INTO public.messages(id,session_id,direction,processing_order,processing_owner,processing_lease_until,metadata) VALUES('00000000-0000-4000-8000-000000000001','s','inbound',1,'o',now()+interval '1 hour','{"commercial_candidate":{"version":"97b2b-v1","kind":"first_free_food_episode"}}'); INSERT INTO public.messages(session_id,direction,in_reply_to_id,delivery_status,provider_message_sid,metadata,idempotency_key) VALUES('s','outbound','00000000-0000-4000-8000-000000000001','accepted','SMaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','{"logical_reply_key":"reply:s:v4","part_index":1,"part_count":1}','reply:s:v4'); SELECT state FROM public.finalize_commercial_free_episode('{"inbound_message_id":"00000000-0000-4000-8000-000000000001","session_id":"s","processing_owner":"o"}'); SELECT state FROM public.finalize_commercial_free_episode('{"inbound_message_id":"00000000-0000-4000-8000-000000000001","session_id":"s","processing_owner":"o"}');`);
   assert.match(output, /consumed_offer_obligated/); assert.match(output, /already_finalized/);
   const persisted = run(`SELECT count(*) FROM public.conversation_commercial_access WHERE free_episode_inbound_id='00000000-0000-4000-8000-000000000001'; SELECT count(*) FROM public.messages WHERE metadata->>'commercial_offer_obligation'='true';`);
-  assert.equal((persisted.match(/\n1\n/g) || []).length, 2, 'one allowance consumption and one offer obligation');
+  const counts = persisted.trim().split('\n');
+  assert.equal(counts.length, 2, 'expected both persisted counts');
+  assert.equal(counts[0], '1', 'exactly one allowance consumption');
+  assert.equal(counts[1], '1', 'exactly one offer obligation');
 });
