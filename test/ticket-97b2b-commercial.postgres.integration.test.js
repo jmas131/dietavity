@@ -1,27 +1,89 @@
 'use strict';
-// LOCAL_SUPABASE_DB_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres \
-//   node --test test/ticket-97b2b-commercial.postgres.integration.test.js
+
+// Run only against a fresh, disposable database on the dedicated loopback port.
+// LOCAL_SUPABASE_DB_URL=postgresql://postgres:postgres@127.0.0.1:55439/dietavity_97b2b_test node --test test/ticket-97b2b-commercial.postgres.integration.test.js
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
+
 const url = process.env.LOCAL_SUPABASE_DB_URL;
 const psql = process.env.PSQL_BIN || '/opt/homebrew/opt/libpq/bin/psql';
-const migration = path.join(__dirname, '..', 'database/migrations/20261223_ticket_97b2b_commercial_episode.sql');
+const root = path.join(__dirname, '..', 'database', 'migrations');
+const migration = name => fs.readFileSync(path.join(root, name), 'utf8');
+const payload = value => `'${JSON.stringify(value).replaceAll("'", "''")}'::jsonb`;
 const local = value => /^postgres(?:ql)?:\/\/[^@]+@(?:127\.0\.0\.1|localhost):55439\/dietavity_97b2b_test(?:\?|$)/.test(value || '');
-function run(sql) { const r = spawnSync(psql, [url, '-X', '-A', '-t', '-v', 'ON_ERROR_STOP=1'], { input: sql, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout; }
+function run(sql) {
+  const r = spawnSync(psql, [url, '-X', '-A', '-t', '-v', 'ON_ERROR_STOP=1'], { input: sql, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout;
+}
+function reservation(id, session, owner = 'owner') {
+  return { in_reply_to_id: id, session_id: session, processing_owner: owner,
+    base_idempotency_key: `reply:${id}:v4`, logical_body: 'Respuesta sintética',
+    message_kind: 'sales_ai', parts: ['Respuesta sintética'], memory_updates: [],
+    proactive_outcome: 'open', proactive_outcome_status: 'valid', commercial_candidate: true };
+}
 
-test('Ticket 97B.2B commercial finalization and offer claims are transactional', { skip: !url ? 'LOCAL_SUPABASE_DB_URL is required' : false }, () => {
-  assert.equal(local(url), true, 'requires dedicated dietavity_97b2b_test container on 127.0.0.1:55439');
-  const sql = fs.readFileSync(migration, 'utf8').replace(/^BEGIN;|COMMIT;$/gm, '');
-  run(`CREATE EXTENSION IF NOT EXISTS pgcrypto; DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_tables WHERE schemaname='public' AND tablename IN ('messages','users','conversation_commercial_access')) THEN RAISE EXCEPTION 'requires fresh dedicated database'; END IF; IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon; END IF; IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated; END IF; IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role; END IF; END $$;
-    CREATE TABLE public.users(id uuid PRIMARY KEY); CREATE TABLE public.messages(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid,session_id text,direction text,body text,message_kind text,provider text,idempotency_key text UNIQUE,in_reply_to_id uuid,delivery_status text,metadata jsonb NOT NULL DEFAULT '{}'::jsonb,assistant_response text,provider_message_sid text, timestamp timestamptz NOT NULL DEFAULT now(),processing_order bigint,processing_outcome text,processing_completed_at timestamptz,processing_owner text,processing_lease_until timestamptz); CREATE TABLE public.whatsapp_proactive_suppressions(whatsapp_identity text PRIMARY KEY); ${sql}`);
-  const output = run(`SET app.dietavity_commercial_episode_enabled='on'; INSERT INTO public.messages(id,session_id,direction,processing_order,processing_owner,processing_lease_until,metadata) VALUES('00000000-0000-4000-8000-000000000001','s','inbound',1,'o',now()+interval '1 hour','{"commercial_candidate":{"version":"97b2b-v1","kind":"first_free_food_episode"}}'); INSERT INTO public.messages(session_id,direction,in_reply_to_id,delivery_status,provider_message_sid,metadata,idempotency_key) VALUES('s','outbound','00000000-0000-4000-8000-000000000001','accepted','SMaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','{"logical_reply_key":"reply:s:v4","part_index":1,"part_count":1}','reply:s:v4'); SELECT state FROM public.finalize_commercial_free_episode('{"inbound_message_id":"00000000-0000-4000-8000-000000000001","session_id":"s","processing_owner":"o"}'); SELECT state FROM public.finalize_commercial_free_episode('{"inbound_message_id":"00000000-0000-4000-8000-000000000001","session_id":"s","processing_owner":"o"}');`);
-  assert.match(output, /consumed_offer_obligated/); assert.match(output, /already_finalized/);
-  const persisted = run(`SELECT count(*) FROM public.conversation_commercial_access WHERE free_episode_inbound_id='00000000-0000-4000-8000-000000000001'; SELECT count(*) FROM public.messages WHERE metadata->>'commercial_offer_obligation'='true';`);
-  const counts = persisted.trim().split('\n');
-  assert.equal(counts.length, 2, 'expected both persisted counts');
-  assert.equal(counts[0], '1', 'exactly one allowance consumption');
-  assert.equal(counts[1], '1', 'exactly one offer obligation');
+test('commercial reservation persists candidate atomically and finalizes accepted guidance', { skip: !url ? 'LOCAL_SUPABASE_DB_URL is required' : false }, () => {
+  assert.equal(local(url), true, 'requires dedicated dietavity_97b2b_test database on loopback port 55439');
+  run(`DO $$ BEGIN
+    IF current_database() <> 'dietavity_97b2b_test' OR EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','S')) OR EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public') THEN RAISE EXCEPTION 'requires fresh dedicated database'; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role; END IF;
+  END $$;
+  CREATE EXTENSION IF NOT EXISTS pgcrypto;
+  CREATE TABLE public.users(id uuid PRIMARY KEY);
+  CREATE TABLE public.messages(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid REFERENCES public.users(id), session_id text NOT NULL, direction text NOT NULL, body text, message_kind text, provider text, idempotency_key text, in_reply_to_id uuid REFERENCES public.messages(id), delivery_status text, metadata jsonb NOT NULL DEFAULT '{}'::jsonb, assistant_response text, provider_message_sid text, timestamp timestamptz NOT NULL DEFAULT now(), processing_order bigint, processing_outcome text, processing_completed_at timestamptz, processing_owner text, processing_lease_until timestamptz);
+  CREATE UNIQUE INDEX messages_idempotency_key_uidx ON public.messages(idempotency_key) WHERE idempotency_key IS NOT NULL;
+  CREATE TABLE public.whatsapp_proactive_suppressions(whatsapp_identity text PRIMARY KEY, source_inbound_message_id uuid);
+  CREATE FUNCTION public.suppress_whatsapp_proactive_followups(p_identity text,p_inbound uuid) RETURNS void LANGUAGE plpgsql AS $$ BEGIN INSERT INTO public.whatsapp_proactive_suppressions VALUES(p_identity,p_inbound) ON CONFLICT DO NOTHING; END $$;
+  ${migration('20261024_v4_authority_and_durable_memory.sql')}
+  ${migration('20261202_ticket_98b_context_aware_closure.sql')}
+  ${migration('20261206_ticket_98h_mixed_media_proactive_eligibility.sql')}
+  ${migration('20261223_ticket_97b2b_commercial_episode.sql')}`);
+
+  const first = '00000000-0000-4000-8000-000000000001';
+  const failed = '00000000-0000-4000-8000-000000000002';
+  const disabled = '00000000-0000-4000-8000-000000000003';
+  const finalize = payload({ inbound_message_id: first, session_id: 'synthetic-enabled', processing_owner: 'owner' });
+  const output = run(`
+    INSERT INTO public.messages(id,session_id,direction,body,provider,provider_message_sid,idempotency_key,delivery_status,processing_order,processing_owner,processing_lease_until) VALUES
+      ('${first}','synthetic-enabled','inbound','ayuda','twilio','SM11111111111111111111111111111111','inbound:1','received',1,'owner',now()+interval '1 hour'),
+      ('${failed}','synthetic-failed','inbound','ayuda','twilio','SM22222222222222222222222222222222','inbound:2','received',1,'owner',now()+interval '1 hour'),
+      ('${disabled}','synthetic-disabled','inbound','ayuda','twilio','SM33333333333333333333333333333333','inbound:3','received',1,'owner',now()+interval '1 hour');
+    DO $$ BEGIN IF public.commercial_episode_feature_enabled() IS NOT FALSE THEN RAISE EXCEPTION 'feature must default off'; END IF; END $$;
+    SELECT count(*) FROM public.reserve_conversation_v4_reply_with_commercial_candidate(${payload(reservation(disabled, 'synthetic-disabled'))});
+    DO $$ BEGIN
+      IF EXISTS (SELECT 1 FROM public.messages WHERE id='${disabled}' AND metadata ? 'commercial_candidate') THEN RAISE EXCEPTION 'disabled candidate persisted'; END IF;
+      IF NOT EXISTS (SELECT 1 FROM public.messages WHERE in_reply_to_id='${disabled}' AND idempotency_key='reply:${disabled}:v4' AND delivery_status='pending') THEN RAISE EXCEPTION 'disabled V4 reservation missing'; END IF;
+    END $$;
+    SET app.dietavity_commercial_episode_enabled='on';
+    SELECT count(*) FROM public.reserve_conversation_v4_reply_with_commercial_candidate(${payload(reservation(first, 'synthetic-enabled'))});
+    DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM public.messages WHERE id='${first}' AND metadata->'commercial_candidate' = '{"version":"97b2b-v1","kind":"first_free_food_episode"}'::jsonb) THEN RAISE EXCEPTION 'candidate missing'; END IF;
+      IF NOT EXISTS (SELECT 1 FROM public.messages WHERE in_reply_to_id='${first}' AND direction='outbound' AND idempotency_key='reply:${first}:v4' AND delivery_status='pending' AND metadata->>'part_index'='1' AND metadata->>'part_count'='1') THEN RAISE EXCEPTION 'canonical reservation missing'; END IF;
+      BEGIN
+        PERFORM public.reserve_conversation_v4_reply_with_commercial_candidate(${payload(reservation(failed, 'synthetic-failed', 'wrong-owner'))});
+        RAISE EXCEPTION 'reservation unexpectedly succeeded';
+      EXCEPTION WHEN raise_exception THEN
+        IF SQLERRM NOT LIKE '%NOT_OWNED%' THEN RAISE; END IF;
+      END;
+      IF EXISTS (SELECT 1 FROM public.messages WHERE id='${failed}' AND metadata ? 'commercial_candidate') OR EXISTS (SELECT 1 FROM public.messages WHERE in_reply_to_id='${failed}') THEN RAISE EXCEPTION 'failed reservation persisted state'; END IF;
+    END $$;
+    UPDATE public.messages SET delivery_status='accepted',provider_message_sid='SMaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',metadata=metadata||'{"provider_acceptance_evidence":"message_sid"}'::jsonb WHERE in_reply_to_id='${first}' AND direction='outbound';
+    SELECT state FROM public.finalize_commercial_free_episode(${finalize});
+    SELECT state FROM public.finalize_commercial_free_episode(${finalize});
+    SELECT count(*) FROM public.conversation_commercial_access WHERE free_episode_inbound_id='${first}' AND free_consumed_at IS NOT NULL;
+    SELECT count(*) FROM public.messages WHERE in_reply_to_id='${first}' AND metadata->>'commercial_offer_obligation'='true';
+    SELECT count(*) FROM public.messages WHERE id='${first}' AND processing_outcome='completed' AND processing_completed_at IS NOT NULL;
+  `);
+  assert.match(output, /consumed_offer_obligated/);
+  assert.match(output, /already_finalized/);
+  const counts = output.trim().split('\n').slice(-3);
+  assert.equal(counts[0], '1', 'one consumed allowance');
+  assert.equal(counts[1], '1', 'one offer obligation');
+  assert.equal(counts[2], '1', 'one completed inbound');
 });
