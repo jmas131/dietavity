@@ -86,4 +86,47 @@ test('commercial reservation persists candidate atomically and finalizes accepte
   assert.equal(counts[0], '1', 'one consumed allowance');
   assert.equal(counts[1], '1', 'one offer obligation');
   assert.equal(counts[2], '1', 'one completed inbound');
+
+  const cases = [
+    { name: 'multipart success', success: true },
+    { name: 'missing multipart part', mutate: "DELETE FROM public.messages WHERE in_reply_to_id=anchor AND metadata->>'part_index'='2'" },
+    { name: 'inconsistent counts', mutate: "UPDATE public.messages SET metadata=jsonb_set(metadata,'{part_count}','3') WHERE in_reply_to_id=anchor AND metadata->>'part_index'='2'" },
+    { name: 'duplicate index', mutate: "UPDATE public.messages SET metadata=jsonb_set(metadata,'{part_index}','1') WHERE in_reply_to_id=anchor AND metadata->>'part_index'='2'" },
+    { name: 'invalid index', mutate: "UPDATE public.messages SET metadata=jsonb_set(metadata,'{part_index}','0') WHERE in_reply_to_id=anchor AND metadata->>'part_index'='2'" },
+    { name: 'missing acceptance evidence', mutate: "UPDATE public.messages SET provider_message_sid=NULL,metadata=metadata-'provider_acceptance_evidence' WHERE in_reply_to_id=anchor AND metadata->>'part_index'='2'" },
+    { name: 'invalid idempotency key', mutate: "UPDATE public.messages SET idempotency_key=idempotency_key||':invalid' WHERE in_reply_to_id=anchor AND metadata->>'part_index'='2'" },
+    { name: 'wrong owner', owner: 'wrong-owner', error: 'COMMERCIAL_FINALIZE_NOT_OWNED' },
+    { name: 'expired lease', mutate: "UPDATE public.messages SET processing_lease_until=now()-interval '1 second' WHERE id=anchor", error: 'COMMERCIAL_FINALIZE_NOT_OWNED' },
+    { name: 'partial inbound group', group: true, mutate: "UPDATE public.messages SET processing_owner='other' WHERE metadata->>'turn_anchor_id'=anchor::text", error: 'COMMERCIAL_FINALIZE_PARTIAL_COMPLETION' },
+  ];
+  for (const [index, scenario] of cases.entries()) {
+    const id = `00000000-0000-4000-8000-${String(index + 100).padStart(12, '0')}`;
+    const session = `synthetic-multipart-${index}`;
+    const reserve = { ...reservation(id, session), logical_body: 'Parte uno\nParte dos', parts: ['Parte uno', 'Parte dos'] };
+    const final = payload({ inbound_message_id: id, session_id: session, processing_owner: scenario.owner || 'owner' });
+    const member = `00000000-0000-4000-8000-${String(index + 200).padStart(12, '0')}`;
+    const result = run(`SET app.dietavity_commercial_episode_enabled='on';
+      INSERT INTO public.messages(id,session_id,direction,body,provider,idempotency_key,delivery_status,processing_order,processing_owner,processing_lease_until) VALUES('${id}','${session}','inbound','ayuda','twilio','inbound:${id}','received',1,'owner',now()+interval '1 hour');
+      ${scenario.group ? `INSERT INTO public.messages(id,session_id,direction,body,processing_order,processing_owner,processing_lease_until,metadata) VALUES('${member}','${session}','inbound','detalle',2,'owner',now()+interval '1 hour',jsonb_build_object('turn_anchor_id','${id}'));` : ''}
+      SELECT count(*) FROM public.reserve_conversation_v4_reply_with_commercial_candidate(${payload(reserve)});
+      UPDATE public.messages SET delivery_status='accepted',provider_message_sid='SMaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',metadata=metadata||'{"provider_acceptance_evidence":"message_sid"}'::jsonb WHERE in_reply_to_id='${id}' AND direction='outbound';
+      DO $$ DECLARE anchor uuid := '${id}'; result_state text; BEGIN
+        ${scenario.mutate ? `${scenario.mutate};` : ''}
+        ${scenario.error ? `BEGIN PERFORM * FROM public.finalize_commercial_free_episode(${final}); RAISE EXCEPTION 'expected rejection'; EXCEPTION WHEN raise_exception THEN IF SQLERRM <> '${scenario.error}' THEN RAISE; END IF; END;` : `SELECT state INTO result_state FROM public.finalize_commercial_free_episode(${final}); IF result_state <> '${scenario.success ? 'consumed_offer_obligated' : 'guidance_not_accepted'}' THEN RAISE EXCEPTION 'unexpected state: %',result_state; END IF;`}
+        ${scenario.success ? `IF NOT EXISTS (SELECT 1 FROM public.conversation_commercial_access WHERE session_id='${session}' AND free_episode_inbound_id=anchor) OR (SELECT count(*) FROM public.messages WHERE in_reply_to_id=anchor AND metadata->>'commercial_offer_obligation'='true')<>1 OR NOT EXISTS (SELECT 1 FROM public.messages WHERE id=anchor AND processing_outcome='completed') THEN RAISE EXCEPTION 'multipart success state missing'; END IF;` : `IF EXISTS (SELECT 1 FROM public.conversation_commercial_access WHERE session_id='${session}' AND free_consumed_at IS NOT NULL) THEN RAISE EXCEPTION 'allowance consumed after rejection'; END IF; IF EXISTS (SELECT 1 FROM public.messages WHERE in_reply_to_id=anchor AND metadata->>'commercial_offer_obligation'='true') THEN RAISE EXCEPTION 'offer created after rejection'; END IF; IF EXISTS (SELECT 1 FROM public.messages WHERE direction='inbound' AND (id=anchor OR metadata->>'turn_anchor_id'=anchor::text) AND processing_completed_at IS NOT NULL) THEN RAISE EXCEPTION 'inbound completed after rejection'; END IF;`}
+      END $$;`);
+    assert.match(result, /(?:^|\n)2(?:\n|$)/, `${scenario.name}: expected two reserved parts`);
+  }
+
+  const replay = '00000000-0000-4000-8000-000000000301';
+  run(`SET app.dietavity_commercial_episode_enabled='on';
+    INSERT INTO public.messages(id,session_id,direction,body,processing_order,processing_owner,processing_lease_until) VALUES('${replay}','synthetic-enabled','inbound','nueva decisión',2,'owner',now()+interval '1 hour');
+    SELECT count(*) FROM public.reserve_conversation_v4_reply_with_commercial_candidate(${payload(reservation(replay, 'synthetic-enabled'))});
+    UPDATE public.messages SET delivery_status='accepted',provider_message_sid='SMaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' WHERE in_reply_to_id='${replay}';
+    DO $$ BEGIN
+      BEGIN PERFORM * FROM public.finalize_commercial_free_episode(${payload({ inbound_message_id: replay, session_id: 'synthetic-enabled', processing_owner: 'owner' })}); RAISE EXCEPTION 'expected rejection'; EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'COMMERCIAL_FINALIZE_EPISODE_MISMATCH' THEN RAISE; END IF; END;
+      IF EXISTS (SELECT 1 FROM public.conversation_commercial_access WHERE free_episode_inbound_id='${replay}' OR (session_id='synthetic-enabled' AND free_episode_inbound_id IS DISTINCT FROM '${first}'::uuid)) THEN RAISE EXCEPTION 'replay consumed allowance'; END IF;
+      IF EXISTS (SELECT 1 FROM public.messages WHERE in_reply_to_id='${replay}' AND metadata->>'commercial_offer_obligation'='true') OR (SELECT count(*) FROM public.messages WHERE session_id='synthetic-enabled' AND metadata->>'commercial_offer_obligation'='true')<>1 THEN RAISE EXCEPTION 'replay created offer'; END IF;
+      IF EXISTS (SELECT 1 FROM public.messages WHERE id='${replay}' AND processing_completed_at IS NOT NULL) THEN RAISE EXCEPTION 'replay completed inbound'; END IF;
+    END $$;`);
 });
