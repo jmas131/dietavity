@@ -27,7 +27,7 @@ test('workflow passes the outcome through guarded reservation', () => {
   assert.match(node('Validate V4 Conversation Engine Response').parameters.jsCode, /proactive_outcome/u);
   assert.match(node('Reserve V4 Reply With Memory').parameters.query, /reserve_conversation_v4_reply_with_commercial_candidate/u);
   const commercial = fs.readFileSync(path.join(__dirname, '../database/migrations/20261223_ticket_97b2b_commercial_episode.sql'), 'utf8');
-  assert.match(commercial, /PERFORM public\.reserve_conversation_v4_reply_with_proactive_eligibility\(p-'commercial_candidate'\)/u);
+  assert.match(commercial, /PERFORM public\.reserve_conversation_v4_reply_with_proactive_eligibility\(reservation_payload\)/u);
   assert.match(node('Reserve V4 Reply With Memory').parameters.options.queryReplacement, /proactive_outcome: \$json\.proactive_outcome/u);
 });
 test('migration fails closed and protects replay, suppression, and new inbound revalidation', () => {

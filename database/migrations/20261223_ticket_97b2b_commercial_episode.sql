@@ -52,13 +52,15 @@ $$;
 
 CREATE FUNCTION public.read_conversation_commercial_episode(target_session_id text, target_user_id uuid DEFAULT NULL)
 RETURNS TABLE(feature_enabled boolean, free_consumed boolean, free_episode_inbound_id uuid, grandfathered_trial_active boolean, paid_active boolean)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
-  WITH access AS (
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+  WITH instant AS (
+    SELECT clock_timestamp() AS checked_at
+  ), access AS (
     SELECT * FROM public.conversation_commercial_access WHERE session_id = target_session_id
   ), grants AS (
     SELECT kind
-    FROM public.commercial_entitlements
-    WHERE status = 'active' AND starts_at <= now() AND ends_at > now()
+    FROM public.commercial_entitlements CROSS JOIN instant
+    WHERE status = 'active' AND starts_at <= instant.checked_at AND ends_at > instant.checked_at
       AND (session_id = target_session_id OR (target_user_id IS NOT NULL AND user_id = target_user_id))
   ) SELECT public.commercial_episode_feature_enabled(),
     COALESCE((SELECT free_consumed_at IS NOT NULL FROM access), false),
@@ -219,13 +221,37 @@ $$;
 -- The existing reservation remains the sole owner/lease and multipart gate.
 CREATE FUNCTION public.reserve_conversation_v4_reply_with_commercial_candidate(p jsonb)
 RETURNS SETOF public.messages LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
-DECLARE candidate boolean; inbound_id uuid;
+DECLARE candidate boolean; inbound_id uuid; inbound public.messages%ROWTYPE; observed jsonb; current_access jsonb; reservation_payload jsonb; has_outbound boolean;
 BEGIN
-  IF jsonb_typeof(p)<>'object' OR NOT(p ? 'commercial_candidate') OR jsonb_typeof(p->'commercial_candidate')<>'boolean'
-    OR EXISTS(SELECT 1 FROM jsonb_object_keys(p) k WHERE k NOT IN ('in_reply_to_id','session_id','processing_owner','base_idempotency_key','logical_body','message_kind','parts','memory_updates','user_id','proactive_outcome','proactive_outcome_status','commercial_candidate')) THEN RAISE EXCEPTION 'COMMERCIAL_RESERVATION_INVALID'; END IF;
+  IF jsonb_typeof(p)<>'object' OR NOT(p ?& ARRAY['commercial_candidate','commercial_access_snapshot']) OR jsonb_typeof(p->'commercial_candidate')<>'boolean'
+    OR EXISTS(SELECT 1 FROM jsonb_object_keys(p) k WHERE k NOT IN ('in_reply_to_id','session_id','processing_owner','base_idempotency_key','logical_body','message_kind','parts','memory_updates','user_id','proactive_outcome','proactive_outcome_status','commercial_candidate','commercial_access_snapshot')) THEN RAISE EXCEPTION 'COMMERCIAL_RESERVATION_INVALID'; END IF;
+  observed:=p->'commercial_access_snapshot';
+  IF jsonb_typeof(observed)<>'object' OR NOT(observed ?& ARRAY['feature_enabled','free_consumed','free_episode_inbound_id','grandfathered_trial_active','paid_active'])
+    OR EXISTS(SELECT 1 FROM jsonb_object_keys(observed) k WHERE k NOT IN ('feature_enabled','free_consumed','free_episode_inbound_id','grandfathered_trial_active','paid_active'))
+    OR jsonb_typeof(observed->'feature_enabled')<>'boolean' OR jsonb_typeof(observed->'free_consumed')<>'boolean' OR jsonb_typeof(observed->'paid_active')<>'boolean' OR jsonb_typeof(observed->'grandfathered_trial_active')<>'boolean'
+    OR NOT(jsonb_typeof(observed->'free_episode_inbound_id')='null' OR (jsonb_typeof(observed->'free_episode_inbound_id')='string' AND observed->>'free_episode_inbound_id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')) THEN RAISE EXCEPTION 'COMMERCIAL_RESERVATION_SNAPSHOT_INVALID'; END IF;
   candidate:= (p->>'commercial_candidate')::boolean; inbound_id:=(p->>'in_reply_to_id')::uuid;
-  PERFORM public.reserve_conversation_v4_reply_with_proactive_eligibility(p-'commercial_candidate');
-  IF candidate AND public.commercial_episode_feature_enabled() THEN
+  PERFORM pg_advisory_xact_lock(hashtextextended(p->>'session_id',17));
+  SELECT m.* INTO inbound FROM public.messages m WHERE m.id=inbound_id AND m.session_id=p->>'session_id' AND m.direction='inbound' FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'COMMERCIAL_RESERVATION_INBOUND_INVALID'; END IF;
+  SELECT EXISTS(SELECT 1 FROM public.messages m WHERE m.in_reply_to_id=inbound_id AND m.direction='outbound') INTO has_outbound;
+  reservation_payload:=p-'commercial_candidate'-'commercial_access_snapshot';
+  IF NOT has_outbound THEN
+    -- Entitlement writers must take this same session advisory lock; row locks
+    -- additionally serialize changes to existing linked grants during reservation.
+    PERFORM 1 FROM public.commercial_entitlements e WHERE e.session_id=inbound.session_id OR (inbound.user_id IS NOT NULL AND e.user_id=inbound.user_id) FOR SHARE;
+    SELECT to_jsonb(state) INTO current_access FROM public.read_conversation_commercial_episode(inbound.session_id,inbound.user_id) state;
+    IF current_access IS NULL THEN RAISE EXCEPTION 'COMMERCIAL_RESERVATION_ACCESS_UNAVAILABLE'; END IF;
+    IF observed->'feature_enabled' IS DISTINCT FROM current_access->'feature_enabled'
+      OR ((current_access->>'feature_enabled')::boolean AND observed IS DISTINCT FROM current_access) THEN
+      -- A single deterministic response avoids reserving stale generated food,
+      -- resets candidate/memory updates, and invites a fresh user-initiated turn.
+      reservation_payload:=reservation_payload||jsonb_build_object('logical_body','Tu acceso cambió mientras preparaba la respuesta. Si tienes una urgencia médica, busca atención de inmediato; para dudas sobre medicamentos, consulta a tu profesional de salud. ¿Puedes repetir tu solicitud?', 'parts',jsonb_build_array('Tu acceso cambió mientras preparaba la respuesta. Si tienes una urgencia médica, busca atención de inmediato; para dudas sobre medicamentos, consulta a tu profesional de salud. ¿Puedes repetir tu solicitud?'), 'memory_updates','[]'::jsonb);
+      candidate:=false;
+    END IF;
+  END IF;
+  PERFORM public.reserve_conversation_v4_reply_with_proactive_eligibility(reservation_payload);
+  IF NOT has_outbound AND candidate AND public.commercial_episode_feature_enabled() THEN
     UPDATE public.messages SET metadata=metadata||jsonb_build_object('commercial_candidate',jsonb_build_object('version','97b2b-v1','kind','first_free_food_episode'))
     WHERE id=inbound_id AND direction='inbound' AND session_id=p->>'session_id' AND processing_owner=p->>'processing_owner' AND processing_completed_at IS NULL AND processing_lease_until>now();
     IF NOT FOUND THEN RAISE EXCEPTION 'COMMERCIAL_RESERVATION_NOT_OWNED'; END IF;

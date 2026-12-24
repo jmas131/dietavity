@@ -114,7 +114,7 @@ test('V4 uses the authenticated V4 route, structural validation, and atomic rese
   assert.deepEqual(outputs('Reserve V4 Reply With Memory'), ['Initialize V4 WhatsApp Parts Loop']);
   assert.deepEqual(outputs('Initialize V4 WhatsApp Parts Loop'), ['Loop V4 WhatsApp Parts']);
   assert.match(node('Reserve V4 Reply With Memory').parameters.query, /reserve_conversation_v4_reply_with_commercial_candidate/);
-  assert.match(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'database/migrations/20261223_ticket_97b2b_commercial_episode.sql'), 'utf8'), /PERFORM public\.reserve_conversation_v4_reply_with_proactive_eligibility\(p-'commercial_candidate'\)/);
+  assert.match(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'database/migrations/20261223_ticket_97b2b_commercial_episode.sql'), 'utf8'), /PERFORM public\.reserve_conversation_v4_reply_with_proactive_eligibility\(reservation_payload\)/);
   const reservationReplacement = node('Reserve V4 Reply With Memory').parameters.options.queryReplacement;
   assert.match(reservationReplacement, /^=\{\{ JSON\.stringify\(\{/);
   assert.match(reservationReplacement, /user_id: \$\('Claim Next Session Inbound'\)\.item\.json\.user_id \} : \{\}/);

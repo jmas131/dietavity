@@ -35,7 +35,8 @@ function reservation(id, session, owner = 'owner') {
   return { in_reply_to_id: id, session_id: session, processing_owner: owner,
     base_idempotency_key: `reply:${id}:v4`, logical_body: 'Respuesta sintética',
     message_kind: 'sales_ai', parts: ['Respuesta sintética'], memory_updates: [],
-    proactive_outcome: 'open', proactive_outcome_status: 'valid', commercial_candidate: true };
+    proactive_outcome: 'open', proactive_outcome_status: 'valid', commercial_candidate: true,
+    commercial_access_snapshot: { feature_enabled: true, free_consumed: false, free_episode_inbound_id: null, grandfathered_trial_active: false, paid_active: false } };
 }
 
 test('commercial reservation persists candidate atomically and finalizes accepted guidance', { skip: !url ? 'LOCAL_SUPABASE_DB_URL is required' : false }, async () => {
@@ -70,7 +71,7 @@ test('commercial reservation persists candidate atomically and finalizes accepte
       ('${failed}','synthetic-failed','inbound','ayuda','twilio','SM22222222222222222222222222222222','inbound:2','received',1,'owner',now()+interval '1 hour'),
       ('${disabled}','synthetic-disabled','inbound','ayuda','twilio','SM33333333333333333333333333333333','inbound:3','received',1,'owner',now()+interval '1 hour');
     DO $$ BEGIN IF public.commercial_episode_feature_enabled() IS NOT FALSE THEN RAISE EXCEPTION 'feature must default off'; END IF; END $$;
-    SELECT count(*) FROM public.reserve_conversation_v4_reply_with_commercial_candidate(${payload(reservation(disabled, 'synthetic-disabled'))});
+    SELECT count(*) FROM public.reserve_conversation_v4_reply_with_commercial_candidate(${payload({ ...reservation(disabled, 'synthetic-disabled'), commercial_access_snapshot: { ...reservation(disabled, 'synthetic-disabled').commercial_access_snapshot, feature_enabled: false } })});
     DO $$ BEGIN
       IF EXISTS (SELECT 1 FROM public.messages WHERE id='${disabled}' AND metadata ? 'commercial_candidate') THEN RAISE EXCEPTION 'disabled candidate persisted'; END IF;
       IF NOT EXISTS (SELECT 1 FROM public.messages WHERE in_reply_to_id='${disabled}' AND idempotency_key='reply:${disabled}:v4' AND delivery_status='pending') THEN RAISE EXCEPTION 'disabled V4 reservation missing'; END IF;
@@ -101,6 +102,76 @@ test('commercial reservation persists candidate atomically and finalizes accepte
   assert.equal(counts[0], '1', 'one consumed allowance');
   assert.equal(counts[1], '1', 'one offer obligation');
   assert.equal(counts[2], '1', 'one completed inbound');
+
+  const reservationChanges = [
+    { name: 'paid entitlement expires', before: 'paid', after: 'expire', fallback: true },
+    { name: 'paid entitlement activates', after: 'paid', fallback: true },
+    { name: 'trial activates', after: 'trial', fallback: true },
+    { name: 'trial expires', before: 'trial', after: 'expire', fallback: true },
+    { name: 'feature enabled after lookup', beforeOff: true, after: 'enable', fallback: true },
+    { name: 'feature disabled after lookup', after: 'disable', fallback: true },
+    { name: 'allowance consumed after lookup', after: 'consume', fallback: true },
+    { name: 'default-off ignores entitlement changes', beforeOff: true, after: 'paid', fallback: false },
+  ];
+  for (const [index, scenario] of reservationChanges.entries()) {
+    const id = `00000000-0000-4000-8000-${String(index + 1001).padStart(12, '0')}`;
+    const session = `synthetic-reservation-change-${index}`;
+    const candidate = { ...reservation(id, session), logical_body: 'GUIDANCE_SENTINEL', parts: ['GUIDANCE_SENTINEL'], memory_updates: [{ kind: 'preference', action: 'add', value: 'synthetic preference' }] };
+    const grant = kind => `INSERT INTO public.commercial_entitlements(session_id,kind,status,starts_at,ends_at,source_reference) VALUES('${session}','${kind}','active',now()-interval '3 days',now()+interval '1 day','reservation-change-${index}');`;
+    const before = scenario.before === 'paid' ? grant('paid_90_day') : scenario.before === 'trial' ? grant('promised_trial') : '';
+    const after = scenario.after === 'paid' ? grant('paid_90_day') : scenario.after === 'trial' ? grant('promised_trial') : scenario.after === 'expire' ? `UPDATE public.commercial_entitlements SET ends_at=now()-interval '1 day' WHERE session_id='${session}';` : scenario.after === 'enable' ? `PERFORM set_config('app.dietavity_commercial_episode_enabled','on',true);` : scenario.after === 'disable' ? `PERFORM set_config('app.dietavity_commercial_episode_enabled','off',true);` : `INSERT INTO public.conversation_commercial_access(session_id,free_episode_inbound_id,free_consumed_at) VALUES('${session}','${id}',now());`;
+    run(`SET app.dietavity_commercial_episode_enabled='${scenario.beforeOff ? 'off' : 'on'}';
+      INSERT INTO public.messages(id,session_id,direction,body,processing_order,processing_owner,processing_lease_until) VALUES('${id}','${session}','inbound','ayuda',1,'owner',now()+interval '1 hour');
+      ${before}
+      DO $$ DECLARE snapshot jsonb; input jsonb; BEGIN
+        SELECT to_jsonb(s) INTO snapshot FROM public.read_conversation_commercial_episode('${session}',NULL) s;
+        ${after}
+        input:=jsonb_set(${payload(candidate)},'{commercial_access_snapshot}',snapshot);
+        PERFORM * FROM public.reserve_conversation_v4_reply_with_commercial_candidate(input);
+        IF (SELECT count(*) FROM public.messages m WHERE m.in_reply_to_id='${id}' AND m.direction='outbound')<>1 THEN RAISE EXCEPTION 'expected exactly one reserved reply'; END IF;
+        IF NOT EXISTS(SELECT 1 FROM public.messages m WHERE m.in_reply_to_id='${id}' AND m.idempotency_key='reply:${id}:v4' AND m.delivery_status='pending' AND m.body ${scenario.fallback ? "LIKE 'Tu acceso cambió%'" : "= 'GUIDANCE_SENTINEL'"}) THEN RAISE EXCEPTION 'incorrect reserved response for ${scenario.name}'; END IF;
+        ${scenario.fallback ? `IF EXISTS(SELECT 1 FROM public.messages m WHERE m.in_reply_to_id='${id}' AND (m.body LIKE '%GUIDANCE_SENTINEL%' OR m.assistant_response LIKE '%GUIDANCE_SENTINEL%')) OR EXISTS(SELECT 1 FROM public.messages m WHERE m.id='${id}' AND m.metadata ? 'commercial_candidate') OR EXISTS(SELECT 1 FROM public.conversation_durable_memory_updates u WHERE u.source_inbound_message_id='${id}') THEN RAISE EXCEPTION 'stale guidance or side effects persisted'; END IF;` : `IF NOT EXISTS(SELECT 1 FROM public.conversation_durable_memory_updates u WHERE u.source_inbound_message_id='${id}') THEN RAISE EXCEPTION 'default-off memory behavior changed'; END IF;`}
+      END $$;`);
+  }
+
+  // The reservation statement starts while paid access is valid, then waits on
+  // the session lock until it expires. Revalidation must use the time and data
+  // after acquiring that lock, not the statement's earlier snapshot/time.
+  const waitingId = '00000000-0000-4000-8000-000000001098';
+  const waitingSession = 'synthetic-expiry-during-lock';
+  const waitingInput = { ...reservation(waitingId, waitingSession), commercial_candidate: false,
+    logical_body: 'EXPIRY_SENTINEL', parts: ['EXPIRY_SENTINEL'],
+    commercial_access_snapshot: { ...reservation(waitingId, waitingSession).commercial_access_snapshot, paid_active: true } };
+  run(`INSERT INTO public.messages(id,session_id,direction,body,processing_order,processing_owner,processing_lease_until) VALUES('${waitingId}','${waitingSession}','inbound','ayuda',1,'owner',now()+interval '1 hour');
+    INSERT INTO public.commercial_entitlements(session_id,kind,status,starts_at,ends_at,source_reference) VALUES('${waitingSession}','paid_90_day','active',clock_timestamp()-interval '1 day',clock_timestamp()+interval '3 seconds','expiry-during-lock');`);
+  const lockHolder = runAsync(`BEGIN; SELECT pg_advisory_xact_lock(hashtextextended('${waitingSession}',17)); SELECT pg_sleep(5); COMMIT;`);
+  let reservationLockHeld = false;
+  for (let attempt = 0; attempt < 25 && !reservationLockHeld; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+    reservationLockHeld = run(`SELECT NOT pg_try_advisory_xact_lock(hashtextextended('${waitingSession}',17));`).trim() === 't';
+  }
+  assert.ok(reservationLockHeld, 'session lock must be held before the waiting reservation starts');
+  assert.equal(run(`SELECT paid_active FROM public.read_conversation_commercial_episode('${waitingSession}',NULL);`).trim(), 't', 'paid entitlement must initially be active');
+  const waitingReservation = runAsync(`SET app.dietavity_commercial_episode_enabled='on'; SELECT count(*) FROM public.reserve_conversation_v4_reply_with_commercial_candidate(${payload(waitingInput)});`);
+  await Promise.all([lockHolder, waitingReservation]);
+  assert.equal(run(`SELECT count(*) FROM public.messages m WHERE m.in_reply_to_id='${waitingId}' AND m.body LIKE 'Tu acceso cambió%' AND m.body NOT LIKE '%EXPIRY_SENTINEL%';`).trim(), '1', 'expiry during lock wait must not reserve stale food guidance');
+
+  // Once a reply was reserved with valid authorization, later access changes
+  // do not rewrite that canonical reply; recovery continues with its evidence.
+  const reservedBeforeExpiry = '00000000-0000-4000-8000-000000001099';
+  const reservedSession = 'synthetic-reserved-before-expiry';
+  const reservedInput = { ...reservation(reservedBeforeExpiry, reservedSession), commercial_candidate: false };
+  run(`SET app.dietavity_commercial_episode_enabled='on';
+    INSERT INTO public.messages(id,session_id,direction,body,processing_order,processing_owner,processing_lease_until) VALUES('${reservedBeforeExpiry}','${reservedSession}','inbound','ayuda',1,'owner',now()+interval '1 hour');
+    INSERT INTO public.commercial_entitlements(session_id,kind,status,starts_at,ends_at,source_reference) VALUES('${reservedSession}','paid_90_day','active',now()-interval '3 days',now()+interval '1 day','reserved-before-expiry');
+    DO $$ DECLARE snapshot jsonb; input jsonb; BEGIN
+      SELECT to_jsonb(s) INTO snapshot FROM public.read_conversation_commercial_episode('${reservedSession}',NULL) s;
+      input:=jsonb_set(${payload(reservedInput)},'{commercial_access_snapshot}',snapshot);
+      PERFORM * FROM public.reserve_conversation_v4_reply_with_commercial_candidate(input);
+      UPDATE public.commercial_entitlements SET ends_at=now()-interval '1 day' WHERE session_id='${reservedSession}';
+      PERFORM * FROM public.reserve_conversation_v4_reply_with_commercial_candidate(input);
+      IF (SELECT count(*) FROM public.messages m WHERE m.in_reply_to_id='${reservedBeforeExpiry}' AND m.body='Respuesta sintética' AND m.delivery_status='pending')<>1 THEN RAISE EXCEPTION 'durable authorized reservation changed'; END IF;
+    END $$;`);
 
   // A pending payment is deliberately a non-authoritative synthetic record:
   // only commercial_entitlements can grant access.
