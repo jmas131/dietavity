@@ -60,7 +60,7 @@ test('every explicit workflow expression node reference resolves', () => {
 });
 
 test('Ticket 28A resumed paid replies use the canonical outbound before completing the claim', () => {
-  assert.deepEqual(outputs('Receive Verified WhatsApp Sessions'), ['Claim Next Session Inbound']);
+  assert.deepEqual(outputs('Receive Verified WhatsApp Sessions'), ['Validate Recovery Work Kind']);
   assert.deepEqual(outputs('Parse Assistant Response'), ['Prepare Paid WhatsApp Message Parts']);
   assert.deepEqual(outputs('Build Deterministic Customer Response'), ['Prepare Paid WhatsApp Message Parts']);
   assert.deepEqual(outputs('Prepare Paid WhatsApp Message Parts'), ['Reserve Paid Assistant Reply']);

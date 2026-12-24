@@ -94,7 +94,7 @@ test('the Global Error Handler leaves unresolved replies incomplete and actionab
 });
 
 test('Ticket 28A recovery and Ticket 17 ownership remain on the same paid path', () => {
-  assert.deepEqual(outputs('Receive Verified WhatsApp Sessions'), ['Claim Next Session Inbound']);
+  assert.deepEqual(outputs('Receive Verified WhatsApp Sessions'), ['Validate Recovery Work Kind']);
   const reserve = nodes.get('Reserve Paid Assistant Reply');
   assert.match(reserve.parameters.query, /processing_owner = input\.payload->>'processing_owner'/);
   assert.match(reserve.parameters.options.queryReplacement,

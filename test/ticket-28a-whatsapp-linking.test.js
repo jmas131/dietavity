@@ -97,7 +97,8 @@ test('historical pending WhatsApp links remain resumable through Ticket 17 order
   assert.match(finder, /head\.processing_lease_until IS NULL/);
   assert.match(finder, /head\.processing_lease_until <= NOW\(\)/);
   assert.deepEqual(workflow.connections['Receive Verified WhatsApp Sessions'].main[0]
-    .map(connection => connection.node), ['Claim Next Session Inbound']);
+    .map(connection => connection.node), ['Validate Recovery Work Kind']);
+  assert.deepEqual(workflow.connections['Route Recovery Work Kind'].main[0].map(connection => connection.node), ['Claim Next Session Inbound']);
   assert.match(nodes.get('Claim Next Session Inbound').parameters.query,
     /ORDER BY message\.processing_order, message\.id/);
   assert.doesNotMatch(JSON.stringify(pollerNodes.get('Find Verified WhatsApp Sessions')), /body|email|portal_token/);

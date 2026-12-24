@@ -29,7 +29,7 @@ test('V4 incident: a foreign active FIFO lease is busy even with a durable reser
 
 test('V4 Recovery Poller evaluates the FIFO head before lease eligibility', () => {
   const sql = node(poller, 'Find Verified WhatsApp Sessions').parameters.query;
-  assert.match(sql, /^SELECT head\.session_id\nFROM public\.messages AS head/m);
+  assert.match(sql, /^SELECT head\.session_id, 'inbound'::text AS work_kind\nFROM public\.messages AS head/m);
   assert.match(sql, /head\.processing_order = \([\s\S]*MIN\(earlier\.processing_order\)[\s\S]*earlier\.session_id = head\.session_id/);
   assert.match(sql, /head\.processing_lease_until <= NOW\(\)/);
   assert.match(sql, /head\.metadata->>'reconciliation_state' IS DISTINCT FROM 'operator_required'/);

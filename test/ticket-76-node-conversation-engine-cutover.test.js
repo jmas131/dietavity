@@ -38,7 +38,8 @@ function modelV4PartDelivery(parts) {
   assert.equal(loop.typeVersion, 3);
   // SplitInBatches v3 labels its outputs [done, loop]. The delivery path must
   // therefore originate at output 1 and completion at output 0.
-  assert.deepEqual(outputs(loop.name, 0), ['Mark Session Inbound Complete']);
+  assert.deepEqual(outputs(loop.name, 0), ['Read Persisted Commercial Candidate']);
+  assert.deepEqual(outputs('Route Persisted Commercial Completion', 1), ['Mark Session Inbound Complete']);
   assert.deepEqual(outputs(loop.name, 1), ['Respond to V4 Chat']);
   assert.deepEqual(outputs('Respond to V4 Chat'), ['Update V4 Reply Delivery']);
   assert.deepEqual(outputs('Update V4 Reply Delivery'), ['Assert V4 Reply Accepted']);
@@ -112,7 +113,8 @@ test('V4 uses the authenticated V4 route, structural validation, and atomic rese
   assert.deepEqual(outputs('Prepare V4 WhatsApp Message Parts'), ['Reserve V4 Reply With Memory']);
   assert.deepEqual(outputs('Reserve V4 Reply With Memory'), ['Initialize V4 WhatsApp Parts Loop']);
   assert.deepEqual(outputs('Initialize V4 WhatsApp Parts Loop'), ['Loop V4 WhatsApp Parts']);
-  assert.match(node('Reserve V4 Reply With Memory').parameters.query, /reserve_conversation_v4_reply_with_proactive_eligibility/);
+  assert.match(node('Reserve V4 Reply With Memory').parameters.query, /reserve_conversation_v4_reply_with_commercial_candidate/);
+  assert.match(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'database/migrations/20261223_ticket_97b2b_commercial_episode.sql'), 'utf8'), /PERFORM public\.reserve_conversation_v4_reply_with_proactive_eligibility\(p-'commercial_candidate'\)/);
   const reservationReplacement = node('Reserve V4 Reply With Memory').parameters.options.queryReplacement;
   assert.match(reservationReplacement, /^=\{\{ JSON\.stringify\(\{/);
   assert.match(reservationReplacement, /user_id: \$\('Claim Next Session Inbound'\)\.item\.json\.user_id \} : \{\}/);
@@ -121,7 +123,7 @@ test('V4 uses the authenticated V4 route, structural validation, and atomic rese
     assert.equal(typeof v4Postgres.parameters.options?.queryReplacement, 'string', v4Postgres.name);
     assertN8nExpressionSyntax(v4Postgres.parameters.options.queryReplacement, v4Postgres.name);
   }
-  assert.deepEqual(outputs('Loop V4 WhatsApp Parts', 0), ['Mark Session Inbound Complete']);
+  assert.deepEqual(outputs('Loop V4 WhatsApp Parts', 0), ['Read Persisted Commercial Candidate']);
   assert.deepEqual(outputs('Loop V4 WhatsApp Parts', 1), ['Respond to V4 Chat']);
 });
 

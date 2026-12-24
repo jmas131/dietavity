@@ -5512,6 +5512,15 @@
     {"parameters":{"jsCode":"return [{ json: { session_id: $('Claim Next Session Inbound').item.json.session_id } }];"},"name":"Resume FIFO After Commercial Completion","id":"862e1c35-1d1f-4b11-a149-85ecafaf9ebd","type":"n8n-nodes-base.code","typeVersion":2,"position":[-8384,-1216]},
     {"parameters":{"jsCode":"throw new Error('COMMERCIAL_FINALIZATION_NOT_COMPLETED');"},"name":"Fail Closed Commercial Finalization","id":"92f9a50c-cab4-4dcc-99f5-bfe881eb60c7","type":"n8n-nodes-base.code","typeVersion":2,"position":[-8384,-1376]},
     {
+      "parameters":{"jsCode":"const item = $input.first().json;\nconst kind = item.work_kind == null ? 'inbound' : item.work_kind;\nif (typeof item.session_id !== 'string' || !item.session_id.trim() || item.session_id.length > 320) throw new Error('RECOVERY_WORK_INVALID');\nif (kind === 'inbound') return [{ json: { work_kind: kind, session_id: item.session_id } }];\nif (kind === 'commercial_offer' && typeof item.offer_obligation_id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(item.offer_obligation_id)) return [{ json: { work_kind: kind, session_id: item.session_id, offer_obligation_id: item.offer_obligation_id } }];\nthrow new Error('RECOVERY_WORK_INVALID');"},
+      "name":"Validate Recovery Work Kind","id":"f53ab3f5-387b-49be-98a5-24190fe11a27","type":"n8n-nodes-base.code","typeVersion":2,"position":[-15712,-800],"notes":"Session-only legacy invocations remain inbound work; malformed or unknown work kinds fail closed."
+    },
+    {"parameters":{"rules":{"values":[{"conditions":{"options":{"caseSensitive":true,"leftValue":"","typeValidation":"strict","version":3},"conditions":[{"leftValue":"={{ $json.work_kind }}","rightValue":"inbound","operator":{"type":"string","operation":"equals"}}],"combinator":"and"}},{"conditions":{"options":{"caseSensitive":true,"leftValue":"","typeValidation":"strict","version":3},"conditions":[{"leftValue":"={{ $json.work_kind }}","rightValue":"commercial_offer","operator":{"type":"string","operation":"equals"}}],"combinator":"and"}}]},"options":{"fallbackOutput":"extra"}},"name":"Route Recovery Work Kind","id":"f3c26b2c-f013-4725-9cf5-2f76e6c2d739","type":"n8n-nodes-base.switch","typeVersion":3.4,"position":[-15520,-800]},
+    {"parameters":{"jsCode":"throw new Error('RECOVERY_WORK_INVALID');"},"name":"Fail Closed Recovery Work","id":"0e09d9ae-5071-4eb6-a522-4f3d866a0a3a","type":"n8n-nodes-base.code","typeVersion":2,"position":[-15328,-640]},
+    {"parameters":{"jsCode":"const claim = $('Claim Commercial Offer Dispatch').item.json;\nif (typeof claim.session_id !== 'string' || !claim.session_id.trim()) throw new Error('COMMERCIAL_OFFER_SESSION_INVALID');\nreturn [{ json: { session_id: claim.session_id } }];"},"name":"Resume FIFO After Offer Processing","id":"398909c1-5a1e-45b2-8e7d-ff0dff6e13c9","type":"n8n-nodes-base.code","typeVersion":2,"position":[-7520,-1056]},
+    {"parameters":{"jsCode":"throw new Error('COMMERCIAL_OFFER_OUTCOME_INVALID');"},"name":"Fail Closed Commercial Offer Outcome","id":"08bfcf06-c598-4670-8ed9-0ace55714b28","type":"n8n-nodes-base.code","typeVersion":2,"position":[-7520,-896]},
+    {"parameters":{"rules":{"values":[{"conditions":{"options":{"caseSensitive":true,"leftValue":"","typeValidation":"strict","version":3},"conditions":[{"leftValue":"={{ ['accepted','failed','reconciliation_required'].includes($json.result_state) }}","rightValue":true,"operator":{"type":"boolean","operation":"true","singleValue":true}}],"combinator":"and"}}]},"options":{"fallbackOutput":"extra"}},"name":"Route Commercial Offer Result","id":"c570f9b0-49bc-4fba-8538-c00c4ff9d8b6","type":"n8n-nodes-base.switch","typeVersion":3.4,"position":[-7648,-1056]},
+    {
       "parameters": {"operation":"executeQuery","query":"SELECT * FROM public.finalize_commercial_free_episode($1::jsonb);","options":{"queryReplacement":"={{ JSON.stringify({ inbound_message_id: $('Claim Next Session Inbound').item.json.id, session_id: $('Claim Next Session Inbound').item.json.session_id, processing_owner: $execution.id }) }}"}},
       "name": "Finalize Commercial Free Episode",
       "id": "a97b37a9-8a36-42db-8db5-11a6e2e29bf3",
@@ -5525,7 +5534,7 @@
       "credentials":{"postgres":{"id":"gXJ1myheSM6x1XB8","name":"Postgres account"}},"notes":"Revalidates authorization and yields the one canonical body/key eligible for a provider call."
     },
     {
-      "parameters":{"rules":{"values":[{"conditions":{"options":{"caseSensitive":true,"leftValue":"","typeValidation":"strict","version":3},"conditions":[{"leftValue":"={{ $json.dispatch_state }}","rightValue":"dispatch","operator":{"type":"string","operation":"equals"}}],"combinator":"and"}}]},"options":{"fallbackOutput":"extra"}},
+      "parameters":{"rules":{"values":[{"conditions":{"options":{"caseSensitive":true,"leftValue":"","typeValidation":"strict","version":3},"conditions":[{"leftValue":"={{ $json.dispatch_state === 'dispatch' && typeof $json.dispatch_token === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test($json.dispatch_token) && typeof $json.outbound_id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test($json.outbound_id) && typeof $json.session_id === 'string' && !!$json.session_id.trim() && typeof $json.body === 'string' && !!$json.body.trim() }}","rightValue":true,"operator":{"type":"boolean","operation":"true","singleValue":true}}],"combinator":"and"}},{"conditions":{"options":{"caseSensitive":true,"leftValue":"","typeValidation":"strict","version":3},"conditions":[{"leftValue":"={{ ['accepted','busy','suppressed','failed','reconciliation_required'].includes($json.dispatch_state) && $json.dispatch_token == null }}","rightValue":true,"operator":{"type":"boolean","operation":"true","singleValue":true}}],"combinator":"and"}}]},"options":{"fallbackOutput":"extra"}},
       "name":"Route Commercial Offer Dispatch","id":"8779dbe0-3985-445c-a9ec-512b45fbc437","type":"n8n-nodes-base.switch","typeVersion":3.4,"position":[-8272,-1056]
     },
     {"parameters":{"from":"+18158698400","to":"={{ $json.session_id }}","toWhatsapp":true,"message":"={{ $json.body }}","options":{}},"type":"n8n-nodes-base.twilio","typeVersion":1,"position":[-8048,-1056],"id":"619f9875-9a80-4c0e-8225-85857a8fc9d1","name":"Send Commercial Offer","retryOnFail":false,"credentials":{"twilioApi":{"id":"mN6kQMStmYEFJKe1","name":"Twilio account"}},"continueOnFail":true,"onError":"continueRegularOutput"},
@@ -8227,13 +8236,15 @@
       "main": [
         [
           {
-            "node": "Claim Next Session Inbound",
+            "node": "Validate Recovery Work Kind",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
+    "Validate Recovery Work Kind":{"main":[[{"node":"Route Recovery Work Kind","type":"main","index":0}]]},
+    "Route Recovery Work Kind":{"main":[[{"node":"Claim Next Session Inbound","type":"main","index":0}],[{"node":"Claim Commercial Offer Dispatch","type":"main","index":0}],[{"node":"Fail Closed Recovery Work","type":"main","index":0}]]},
     "Get Recent Sales Clarification Context": {
       "main": [
         [
@@ -8795,8 +8806,11 @@
     "Route Commercial Finalization Result": {"main":[[{"node":"Claim Commercial Offer Dispatch","type":"main","index":0}],[{"node":"Resume FIFO After Commercial Completion","type":"main","index":0}],[{"node":"Fail Closed Commercial Finalization","type":"main","index":0}]]},
     "Resume FIFO After Commercial Completion": {"main":[[{"node":"Claim Next Session Inbound","type":"main","index":0}]]},
     "Claim Commercial Offer Dispatch": {"main":[[{"node":"Route Commercial Offer Dispatch","type":"main","index":0}]]},
-    "Route Commercial Offer Dispatch": {"main":[[{"node":"Send Commercial Offer","type":"main","index":0}]]},
+    "Route Commercial Offer Dispatch": {"main":[[{"node":"Send Commercial Offer","type":"main","index":0}],[{"node":"Resume FIFO After Offer Processing","type":"main","index":0}],[{"node":"Fail Closed Commercial Offer Outcome","type":"main","index":0}]]},
     "Send Commercial Offer": {"main":[[{"node":"Persist Commercial Offer Delivery","type":"main","index":0}]]},
+    "Persist Commercial Offer Delivery": {"main":[[{"node":"Route Commercial Offer Result","type":"main","index":0}]]},
+    "Route Commercial Offer Result": {"main":[[{"node":"Resume FIFO After Offer Processing","type":"main","index":0}],[{"node":"Fail Closed Commercial Offer Outcome","type":"main","index":0}]]},
+    "Resume FIFO After Offer Processing": {"main":[[{"node":"Claim Next Session Inbound","type":"main","index":0}]]},
     "Respond to V4 Chat": {
       "main": [
         [

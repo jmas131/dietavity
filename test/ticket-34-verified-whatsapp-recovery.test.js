@@ -44,9 +44,9 @@ test('WhatsApp recovery is a one-minute scheduled ledger wake-up', () => {
     field: 'minutes',
     minutesInterval: 1,
   }]);
-  assert.deepEqual(poller.connections[trigger.name].main[0].map(edge => edge.node), [finder.name]);
+  assert.deepEqual(poller.connections[trigger.name].main[0].map(edge => edge.node), [finder.name, 'Find Recoverable Commercial Offers']);
   assert.deepEqual(poller.connections[finder.name].main[0].map(edge => edge.node), ['Execute Dietavity Sales Engine']);
-  assert.deepEqual(outputs('Receive Verified WhatsApp Sessions'), ['Claim Next Session Inbound']);
+  assert.deepEqual(outputs('Receive Verified WhatsApp Sessions'), ['Validate Recovery Work Kind']);
   assert.equal(finder.type, 'n8n-nodes-base.postgres');
   assert.equal(finder.parameters.operation, 'executeQuery');
 });
@@ -89,7 +89,8 @@ test('poller delegates durable-outbound reconciliation, concurrent ownership, an
   const claim = nodes.get('Claim Next Session Inbound');
   const v4Context = nodes.get('Get V4 Conversation Context');
 
-  assert.deepEqual(outputs('Receive Verified WhatsApp Sessions'), [claim.name]);
+  assert.deepEqual(outputs('Receive Verified WhatsApp Sessions'), ['Validate Recovery Work Kind']);
+  assert.deepEqual(outputs('Route Recovery Work Kind', 0), [claim.name]);
   assert.match(claim.parameters.query, /pg_advisory_xact_lock/);
   assert.match(claim.parameters.query, /processing_lease_until <= NOW\(\)/);
   assert.match(claim.parameters.query, /outbound\.in_reply_to_id = candidate\.id/);

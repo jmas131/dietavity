@@ -140,7 +140,7 @@ test('paid recipe prompt is concise but requires semantic completeness', () => {
 test('Ticket 17 FIFO, Ticket 28A resume, and Global Error Handler remain intact', () => {
   assert.match(nodes.get('Claim Next Session Inbound').parameters.query,
     /ORDER BY message\.processing_order, message\.id/);
-  assert.deepEqual(outputs('Receive Verified WhatsApp Sessions'), ['Claim Next Session Inbound']);
+  assert.deepEqual(outputs('Receive Verified WhatsApp Sessions'), ['Validate Recovery Work Kind']);
   const errorSql = errorWorkflow.nodes.find(
     (node) => node.name === 'Insert Error Log (Error Handler)'
   ).parameters.query;

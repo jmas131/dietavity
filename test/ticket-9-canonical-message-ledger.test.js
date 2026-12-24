@@ -136,6 +136,7 @@ test('every Twilio customer send has a durable reservation and delivery update',
     ]);
     const reservationName = multipartReservations.get(incoming[0]) || incoming[0];
     const reconciliationSend = reservationName === 'Route V4 Outbound Reconciliation';
+    const commercialOfferSend = reservationName === 'Route Commercial Offer Dispatch';
     if (multipartReservations.has(incoming[0])) {
       // The V4 loop now receives a reset marker before Split In Batches. This
       // keeps a new logical reply from advancing a previous multipart batch.
@@ -153,21 +154,30 @@ test('every Twilio customer send has a durable reservation and delivery update',
         assert.deepEqual(nodes.get(incoming[0]).parameters, { options: {} });
       }
     }
-    assert.ok(reconciliationSend || /^Reserve /.test(reservationName), send.name);
+    assert.ok(reconciliationSend || commercialOfferSend || /^Reserve /.test(reservationName), send.name);
     const outgoing = outputs(send.name);
     assert.equal(outgoing.length, 1, send.name);
-    assert.ok(reconciliationSend || /^Update .* Delivery$/.test(outgoing[0]), send.name);
+    assert.ok(reconciliationSend || (commercialOfferSend && outgoing[0] === 'Persist Commercial Offer Delivery') || /^Update .* Delivery$/.test(outgoing[0]), send.name);
     assert.equal(send.onError, 'continueRegularOutput', send.name);
     assert.equal(send.retryOnFail, false, send.name);
     if (reconciliationSend) {
       assert.match(nodes.get('Reconcile V4 Outbound Reservation').parameters.query, /claim_v4_outbound_reconciliation/);
       continue;
     }
+    if (commercialOfferSend) {
+      assert.match(nodes.get('Claim Commercial Offer Dispatch').parameters.query, /claim_commercial_offer_dispatch/);
+      assert.match(nodes.get('Persist Commercial Offer Delivery').parameters.query, /persist_commercial_offer_result/);
+      assert.match(nodes.get('Persist Commercial Offer Delivery').parameters.options.queryReplacement, /dispatch_token/);
+      const commercial = fs.readFileSync(path.join(root, 'database/migrations/20261223_ticket_97b2b_commercial_episode.sql'), 'utf8');
+      assert.match(commercial, /INSERT INTO public\.messages\(user_id,session_id,direction,body,message_kind,provider,idempotency_key,in_reply_to_id,delivery_status,metadata,assistant_response\)/);
+      assert.match(commercial, /'commercial-initial-offer:'\|\|inbound\.id::text,inbound\.id,'pending'/);
+      continue;
+    }
     const reserveSql = nodes.get(reservationName).parameters.query;
     if (reservationName === 'Reserve V4 Reply With Memory') {
       assert.match(
         reserveSql,
-        /reserve_conversation_v4_reply_with_(?:memory|proactive_eligibility)/,
+        /reserve_conversation_v4_reply_with_(?:memory|proactive_eligibility|commercial_candidate)/,
         send.name,
       );
     } else {
