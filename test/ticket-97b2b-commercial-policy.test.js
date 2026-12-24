@@ -91,3 +91,22 @@ test('Ticket 97B.2B finalizer retains canonical multipart acceptance terms', () 
     assert.ok(canonical.includes('all_acceptedISNOTTRUE'));
   }
 });
+
+test('commercial completion routes only a real offer id to dispatch and resumes FIFO for no-offer results', () => {
+  const vm = require('node:vm');
+  const workflow = require('../n8n/Dietavity Sales Engine (Ticket 10).json');
+  const route = workflow.nodes.find(node => node.name === 'Route Commercial Finalization Result');
+  const rules = route.parameters.rules.values.map(value => value.conditions.conditions[0].leftValue);
+  const matches = (rule, value) => vm.runInNewContext(rule.slice(3, -2), { $json: value });
+  const offer = '00000000-0000-4000-8000-000000000001';
+  for (const state of ['completed_exempt', 'consumed_offer_deferred', 'already_finalized']) {
+    assert.equal(matches(rules[0], { state, offer_obligation_id: null }), false);
+    assert.equal(matches(rules[1], { state, offer_obligation_id: null }), true);
+  }
+  assert.equal(matches(rules[0], { state: 'consumed_offer_obligated', offer_obligation_id: offer }), true);
+  assert.equal(matches(rules[0], { state: 'consumed_offer_obligated', offer_obligation_id: null }), false);
+  assert.equal(matches(rules[1], { state: 'guidance_not_accepted', offer_obligation_id: null }), false);
+  const outputs = workflow.connections[route.name].main.map(group => group.map(edge => edge.node));
+  assert.deepEqual(outputs, [['Claim Commercial Offer Dispatch'], ['Resume FIFO After Commercial Completion'], ['Fail Closed Commercial Finalization']]);
+  assert.equal(workflow.connections['Resume FIFO After Commercial Completion'].main[0][0].node, 'Claim Next Session Inbound');
+});

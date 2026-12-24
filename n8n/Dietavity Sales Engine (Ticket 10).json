@@ -5506,6 +5506,12 @@
       "notes": "Only the bounded semantic candidate reaches commercial finalization. Default-off and every other V4 outcome retain the normal completion tail."
     },
     {
+      "parameters":{"rules":{"values":[{"conditions":{"options":{"caseSensitive":true,"leftValue":"","typeValidation":"strict","version":3},"conditions":[{"leftValue":"={{ ['consumed_offer_obligated','already_finalized'].includes($json.state) && typeof $json.offer_obligation_id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test($json.offer_obligation_id) }}","rightValue":true,"operator":{"type":"boolean","operation":"true","singleValue":true}}],"combinator":"and"}},{"conditions":{"options":{"caseSensitive":true,"leftValue":"","typeValidation":"strict","version":3},"conditions":[{"leftValue":"={{ ['completed_exempt','consumed_offer_deferred','already_finalized'].includes($json.state) && $json.offer_obligation_id == null }}","rightValue":true,"operator":{"type":"boolean","operation":"true","singleValue":true}}],"combinator":"and"}}]},"options":{"fallbackOutput":"extra"}},
+      "name":"Route Commercial Finalization Result","id":"d4f97e2b-1e10-4ba9-9620-28b875ea7063","type":"n8n-nodes-base.switch","typeVersion":3.4,"position":[-8608,-1216],"notes":"Only completed results advance FIFO or claim a non-null offer; incomplete results fail closed."
+    },
+    {"parameters":{"jsCode":"return [{ json: { session_id: $('Claim Next Session Inbound').item.json.session_id } }];"},"name":"Resume FIFO After Commercial Completion","id":"862e1c35-1d1f-4b11-a149-85ecafaf9ebd","type":"n8n-nodes-base.code","typeVersion":2,"position":[-8384,-1216]},
+    {"parameters":{"jsCode":"throw new Error('COMMERCIAL_FINALIZATION_NOT_COMPLETED');"},"name":"Fail Closed Commercial Finalization","id":"92f9a50c-cab4-4dcc-99f5-bfe881eb60c7","type":"n8n-nodes-base.code","typeVersion":2,"position":[-8384,-1376]},
+    {
       "parameters": {"operation":"executeQuery","query":"SELECT * FROM public.finalize_commercial_free_episode($1::jsonb);","options":{"queryReplacement":"={{ JSON.stringify({ inbound_message_id: $('Claim Next Session Inbound').item.json.id, session_id: $('Claim Next Session Inbound').item.json.session_id, processing_owner: $execution.id }) }}"}},
       "name": "Finalize Commercial Free Episode",
       "id": "a97b37a9-8a36-42db-8db5-11a6e2e29bf3",
@@ -8785,7 +8791,9 @@
       ]
     },
     "Route Commercial Episode Finalization": {"main":[[{"node":"Finalize Commercial Free Episode","type":"main","index":0}],[{"node":"Mark Session Inbound Complete","type":"main","index":0}]]},
-    "Finalize Commercial Free Episode": {"main":[[{"node":"Claim Commercial Offer Dispatch","type":"main","index":0}]]},
+    "Finalize Commercial Free Episode": {"main":[[{"node":"Route Commercial Finalization Result","type":"main","index":0}]]},
+    "Route Commercial Finalization Result": {"main":[[{"node":"Claim Commercial Offer Dispatch","type":"main","index":0}],[{"node":"Resume FIFO After Commercial Completion","type":"main","index":0}],[{"node":"Fail Closed Commercial Finalization","type":"main","index":0}]]},
+    "Resume FIFO After Commercial Completion": {"main":[[{"node":"Claim Next Session Inbound","type":"main","index":0}]]},
     "Claim Commercial Offer Dispatch": {"main":[[{"node":"Route Commercial Offer Dispatch","type":"main","index":0}]]},
     "Route Commercial Offer Dispatch": {"main":[[{"node":"Send Commercial Offer","type":"main","index":0}]]},
     "Send Commercial Offer": {"main":[[{"node":"Persist Commercial Offer Delivery","type":"main","index":0}]]},

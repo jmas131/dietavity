@@ -102,6 +102,47 @@ test('commercial reservation persists candidate atomically and finalizes accepte
   assert.equal(counts[1], '1', 'one offer obligation');
   assert.equal(counts[2], '1', 'one completed inbound');
 
+  // A pending payment is deliberately a non-authoritative synthetic record:
+  // only commercial_entitlements can grant access.
+  run(`CREATE TABLE public.synthetic_test_payments(session_id text PRIMARY KEY, status text NOT NULL);`);
+  const changes = [
+    { name: 'disabled after reservation', exempt: true, disabled: true },
+    { name: 'verified paid', exempt: true, entitlement: 'paid_90_day' },
+    { name: 'promised trial', exempt: true, entitlement: 'promised_trial' },
+    { name: 'expired entitlement', exempt: false, entitlement: 'paid_90_day', expired: true },
+    { name: 'unverified payment', exempt: false, pending: true },
+    { name: 'disabled unaccepted guidance', exempt: true, disabled: true, unaccepted: true },
+    { name: 'paid unaccepted guidance', exempt: true, entitlement: 'paid_90_day', unaccepted: true },
+  ];
+  for (const [index, scenario] of changes.entries()) {
+    const id = `00000000-0000-4000-8000-${String(index + 601).padStart(12, '0')}`;
+    const member = `00000000-0000-4000-8000-${String(index + 701).padStart(12, '0')}`;
+    const session = `synthetic-change-${index}`;
+    const final = payload({ inbound_message_id: id, session_id: session, processing_owner: 'owner' });
+    const result = run(`SET app.dietavity_commercial_episode_enabled='on';
+      INSERT INTO public.messages(id,session_id,direction,body,processing_order,processing_owner,processing_lease_until,metadata) VALUES
+        ('${id}','${session}','inbound','ayuda',1,'owner',now()+interval '1 hour','{}'),
+        ('${member}','${session}','inbound','detalle',2,'owner',now()+interval '1 hour',jsonb_build_object('turn_anchor_id','${id}'));
+      SELECT count(*) FROM public.reserve_conversation_v4_reply_with_commercial_candidate(${payload(reservation(id, session))});
+      ${scenario.unaccepted ? '' : `UPDATE public.messages SET delivery_status='accepted',provider_message_sid='SMaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' WHERE in_reply_to_id='${id}' AND direction='outbound';`}
+      ${scenario.entitlement ? `INSERT INTO public.commercial_entitlements(session_id,kind,status,starts_at,ends_at,source_reference) VALUES('${session}','${scenario.entitlement}','active',now()-interval '10 days',now() ${scenario.expired ? "- interval '1 day'" : "+ interval '1 day'"},'synthetic-${index}');` : ''}
+      ${scenario.pending ? `INSERT INTO public.synthetic_test_payments VALUES('${session}','pending');` : ''}
+      ${scenario.disabled ? "SET app.dietavity_commercial_episode_enabled='off';" : ''}
+      DO $$ DECLARE result_state text; result_offer uuid; paid boolean; trial boolean; BEGIN
+        SELECT paid_active,grandfathered_trial_active INTO paid,trial FROM public.read_conversation_commercial_episode('${session}',NULL);
+        IF paid IS DISTINCT FROM ${scenario.entitlement === 'paid_90_day' && !scenario.expired ? 'true' : 'false'} THEN RAISE EXCEPTION 'unexpected paid access'; END IF;
+        IF trial IS DISTINCT FROM ${scenario.entitlement === 'promised_trial' ? 'true' : 'false'} THEN RAISE EXCEPTION 'unexpected trial access'; END IF;
+        SELECT state,offer_obligation_id INTO result_state,result_offer FROM public.finalize_commercial_free_episode(${final});
+        IF result_state <> '${scenario.unaccepted ? 'guidance_not_accepted' : scenario.exempt ? 'completed_exempt' : 'consumed_offer_deferred'}' THEN RAISE EXCEPTION 'unexpected finalization state: %',result_state; END IF;
+        IF result_offer IS NOT NULL THEN RAISE EXCEPTION 'unexpected offer id'; END IF;
+        IF (SELECT count(*) FROM public.messages WHERE id IN ('${id}','${member}') AND processing_outcome='completed' AND processing_completed_at IS NOT NULL) <> ${scenario.unaccepted ? 0 : 2} THEN RAISE EXCEPTION 'inbound group completion incorrect'; END IF;
+        IF (SELECT count(*) FROM public.conversation_commercial_access WHERE session_id='${session}' AND free_episode_inbound_id='${id}' AND free_consumed_at IS NOT NULL) <> ${scenario.exempt ? 0 : 1} THEN RAISE EXCEPTION 'allowance consumption incorrect'; END IF;
+        IF EXISTS (SELECT 1 FROM public.messages WHERE in_reply_to_id='${id}' AND metadata->>'commercial_offer_obligation'='true') THEN RAISE EXCEPTION 'unexpected offer reservation'; END IF;
+        ${scenario.exempt && !scenario.unaccepted ? `SELECT state,offer_obligation_id INTO result_state,result_offer FROM public.finalize_commercial_free_episode(${final}); IF result_state <> 'completed_exempt' OR result_offer IS NOT NULL THEN RAISE EXCEPTION 'exempt replay changed'; END IF;` : ''}
+      END $$;`);
+    assert.match(result, /(?:^|\n)1(?:\n|$)/, `${scenario.name}: expected one reserved guidance part`);
+  }
+
   const cases = [
     { name: 'multipart success', success: true },
     { name: 'missing multipart part', mutate: "DELETE FROM public.messages WHERE in_reply_to_id=anchor AND metadata->>'part_index'='2'" },
