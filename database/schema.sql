@@ -9583,7 +9583,7 @@ BEGIN
   SELECT count(*) INTO required_members FROM public.messages WHERE direction='inbound' AND session_id=inbound.session_id AND COALESCE(metadata->>'turn_anchor_id',id::text)=inbound.id::text;
   UPDATE public.messages SET processing_owner=NULL,processing_lease_until=NULL,processing_completed_at=now(),processing_outcome='completed',metadata=metadata||jsonb_build_object('session_ordering_state','completed','commercial_finalization',CASE WHEN exempt THEN 'completed_exempt' ELSE 'consumed' END)||CASE WHEN exempt THEN '{}'::jsonb ELSE jsonb_build_object('commercial_free_episode_consumed_at',now()) END WHERE direction='inbound' AND session_id=inbound.session_id AND COALESCE(metadata->>'turn_anchor_id',id::text)=inbound.id::text AND processing_completed_at IS NULL AND processing_owner=p->>'processing_owner' AND processing_lease_until>now(); GET DIAGNOSTICS completed_members=ROW_COUNT; IF completed_members<>required_members THEN RAISE EXCEPTION 'COMMERCIAL_FINALIZE_PARTIAL_COMPLETION'; END IF;
   IF exempt THEN RETURN QUERY SELECT 'completed_exempt'::text,NULL::uuid; RETURN; END IF;
-  SELECT NOT EXISTS(SELECT 1 FROM public.messages newer WHERE newer.session_id=inbound.session_id AND newer.direction='inbound' AND newer.processing_order>inbound.processing_order) AND NOT EXISTS(SELECT 1 FROM public.whatsapp_proactive_suppressions s WHERE s.whatsapp_identity=inbound.session_id) INTO can_offer;
+  SELECT NOT EXISTS(SELECT 1 FROM public.messages newer WHERE newer.session_id=inbound.session_id AND newer.direction='inbound' AND newer.processing_order>inbound.processing_order AND COALESCE(NULLIF(newer.metadata->>'turn_anchor_id',''),newer.id::text)<>inbound.id::text) AND NOT EXISTS(SELECT 1 FROM public.whatsapp_proactive_suppressions s WHERE s.whatsapp_identity=inbound.session_id) INTO can_offer;
   IF can_offer THEN
     INSERT INTO public.messages(user_id,session_id,direction,body,message_kind,provider,idempotency_key,in_reply_to_id,delivery_status,metadata,assistant_response) VALUES(inbound.user_id,inbound.session_id,'outbound','Ya usaste tu episodio gratuito. Puedes activar 90 días por $499 MXN con pago único, sin renovación automática. ¿Quieres que te explique cómo activarlo?','sales_deterministic','twilio','commercial-initial-offer:'||inbound.id::text,inbound.id,'pending',jsonb_build_object('logical_reply_key','commercial-initial-offer:'||inbound.id::text,'part_index',1,'part_count',1,'commercial_offer_obligation',true),'Ya usaste tu episodio gratuito. Puedes activar 90 días por $499 MXN con pago único, sin renovación automática. ¿Quieres que te explique cómo activarlo?') ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO UPDATE SET idempotency_key=EXCLUDED.idempotency_key RETURNING id INTO offer_id;
     UPDATE public.conversation_commercial_access SET free_episode_inbound_id=inbound.id,free_consumed_at=now(),initial_offer_inbound_id=inbound.id,initial_offer_outbound_id=offer_id,initial_offer_state='obligated',updated_at=now() WHERE session_id=inbound.session_id;
@@ -9620,7 +9620,7 @@ BEGIN
     RETURN QUERY SELECT 'reconciliation_required'::text,offer.id,offer.session_id,NULL::text,offer.idempotency_key,NULL::text; RETURN;
   END IF;
   IF NOT public.commercial_episode_feature_enabled() OR EXISTS(SELECT 1 FROM public.whatsapp_proactive_suppressions s WHERE s.whatsapp_identity=offer.session_id)
-    OR EXISTS(SELECT 1 FROM public.messages newer WHERE newer.session_id=offer.session_id AND newer.direction='inbound' AND newer.processing_order>(SELECT processing_order FROM public.messages WHERE id=offer.in_reply_to_id))
+    OR EXISTS(SELECT 1 FROM public.messages newer WHERE newer.session_id=offer.session_id AND newer.direction='inbound' AND newer.processing_order>(SELECT source.processing_order FROM public.messages source WHERE source.id=offer.in_reply_to_id) AND COALESCE(NULLIF(newer.metadata->>'turn_anchor_id',''),newer.id::text)<>offer.in_reply_to_id::text)
     OR EXISTS(SELECT 1 FROM public.commercial_entitlements e WHERE e.status='active' AND e.starts_at<=now() AND e.ends_at>now() AND (e.session_id=offer.session_id OR (offer.user_id IS NOT NULL AND e.user_id=offer.user_id))) THEN
     UPDATE public.messages SET delivery_status='failed',metadata=metadata||jsonb_build_object('commercial_offer_suppressed_at',now(),'commercial_offer_suppression','authorization_changed') WHERE id=offer.id AND delivery_status='pending';
     UPDATE public.conversation_commercial_access a SET initial_offer_state='deferred',updated_at=now() WHERE a.session_id=identity;
@@ -9669,7 +9669,18 @@ BEGIN
   RETURN QUERY SELECT final_state,offer.id;
 END;
 $$;
-CREATE FUNCTION public.find_commercial_offer_recovery() RETURNS TABLE(outbound_id uuid) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $$ SELECT m.id FROM public.messages m JOIN public.conversation_commercial_access a ON a.initial_offer_outbound_id=m.id WHERE m.direction='outbound' AND m.metadata->>'commercial_offer_obligation'='true' AND m.delivery_status IN ('pending','failed') AND a.initial_offer_state IN ('obligated','reserved') ORDER BY m.timestamp,m.id; $$;
+CREATE FUNCTION public.find_commercial_offer_recovery()
+RETURNS TABLE(outbound_id uuid) LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+  SELECT m.id FROM public.messages m JOIN public.conversation_commercial_access a ON a.initial_offer_outbound_id=m.id
+  WHERE m.direction='outbound' AND m.metadata->>'commercial_offer_obligation'='true'
+    AND m.provider_message_sid IS NULL
+    AND (
+      (a.initial_offer_state='obligated' AND m.delivery_status='pending' AND NOT (m.metadata ? 'commercial_offer_dispatch_token'))
+      OR (a.initial_offer_state='reserved' AND m.delivery_status='pending' AND COALESCE((m.metadata->>'commercial_offer_claimed_at')::timestamptz,'-infinity'::timestamptz)<=now()-interval '15 minutes')
+      OR (a.initial_offer_state='failed' AND m.delivery_status='failed' AND m.metadata->>'provider_error_code'='21617' AND m.metadata->>'provider_acceptance_evidence'='definitive_failure' AND NOT (m.metadata ? 'commercial_offer_redispatch_token'))
+    )
+  ORDER BY m.timestamp,m.id;
+$$;
 REVOKE ALL ON FUNCTION public.claim_commercial_offer_dispatch(jsonb),public.persist_commercial_offer_result(jsonb),public.find_commercial_offer_recovery() FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.claim_commercial_offer_dispatch(jsonb),public.persist_commercial_offer_result(jsonb),public.find_commercial_offer_recovery() TO service_role;
 CREATE FUNCTION public.reserve_conversation_v4_reply_with_commercial_candidate(p jsonb) RETURNS SETOF public.messages LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$

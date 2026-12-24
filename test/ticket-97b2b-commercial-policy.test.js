@@ -124,3 +124,18 @@ test('commercial offer provider results use the token-checked RPC and synchroniz
   assert.match(node.parameters.query, /persist_commercial_offer_result/);
   assert.match(node.parameters.options.queryReplacement, /Claim Commercial Offer Dispatch.*dispatch_token/);
 });
+
+test('offer discovery is synchronized and leaves dispatch authorization to the claim RPC', () => {
+  const fs = require('node:fs'); const path = require('node:path');
+  const root = path.join(__dirname, '..');
+  const sources = ['database/migrations/20261223_ticket_97b2b_commercial_episode.sql', 'database/schema.sql'].map(file => fs.readFileSync(path.join(root, file), 'utf8'));
+  const discovery = source => source.slice(source.indexOf('CREATE FUNCTION public.find_commercial_offer_recovery()'), source.indexOf('$$;', source.indexOf('CREATE FUNCTION public.find_commercial_offer_recovery()')) + 3).trim();
+  assert.equal(discovery(sources[0]), discovery(sources[1]));
+  assert.match(discovery(sources[0]), /commercial_offer_claimed_at/);
+  assert.match(discovery(sources[0]), /provider_error_code'='21617'/);
+  assert.match(discovery(sources[0]), /NOT \(m\.metadata \? 'commercial_offer_redispatch_token'\)/);
+  for (const source of sources) {
+    assert.match(source, /COALESCE\(NULLIF\(newer\.metadata->>'turn_anchor_id',''\),newer\.id::text\)<>inbound\.id::text/);
+    assert.match(source, /COALESCE\(NULLIF\(newer\.metadata->>'turn_anchor_id',''\),newer\.id::text\)<>offer\.in_reply_to_id::text/);
+  }
+});

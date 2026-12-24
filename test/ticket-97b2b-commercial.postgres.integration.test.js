@@ -133,11 +133,11 @@ test('commercial reservation persists candidate atomically and finalizes accepte
         IF paid IS DISTINCT FROM ${scenario.entitlement === 'paid_90_day' && !scenario.expired ? 'true' : 'false'} THEN RAISE EXCEPTION 'unexpected paid access'; END IF;
         IF trial IS DISTINCT FROM ${scenario.entitlement === 'promised_trial' ? 'true' : 'false'} THEN RAISE EXCEPTION 'unexpected trial access'; END IF;
         SELECT state,offer_obligation_id INTO result_state,result_offer FROM public.finalize_commercial_free_episode(${final});
-        IF result_state <> '${scenario.unaccepted ? 'guidance_not_accepted' : scenario.exempt ? 'completed_exempt' : 'consumed_offer_deferred'}' THEN RAISE EXCEPTION 'unexpected finalization state: %',result_state; END IF;
-        IF result_offer IS NOT NULL THEN RAISE EXCEPTION 'unexpected offer id'; END IF;
+        IF result_state <> '${scenario.unaccepted ? 'guidance_not_accepted' : scenario.exempt ? 'completed_exempt' : 'consumed_offer_obligated'}' THEN RAISE EXCEPTION 'unexpected finalization state: %',result_state; END IF;
+        IF (result_offer IS NOT NULL) IS DISTINCT FROM ${!scenario.exempt && !scenario.unaccepted ? 'true' : 'false'} THEN RAISE EXCEPTION 'unexpected offer id'; END IF;
         IF (SELECT count(*) FROM public.messages WHERE id IN ('${id}','${member}') AND processing_outcome='completed' AND processing_completed_at IS NOT NULL) <> ${scenario.unaccepted ? 0 : 2} THEN RAISE EXCEPTION 'inbound group completion incorrect'; END IF;
         IF (SELECT count(*) FROM public.conversation_commercial_access WHERE session_id='${session}' AND free_episode_inbound_id='${id}' AND free_consumed_at IS NOT NULL) <> ${scenario.exempt ? 0 : 1} THEN RAISE EXCEPTION 'allowance consumption incorrect'; END IF;
-        IF EXISTS (SELECT 1 FROM public.messages WHERE in_reply_to_id='${id}' AND metadata->>'commercial_offer_obligation'='true') THEN RAISE EXCEPTION 'unexpected offer reservation'; END IF;
+        IF (SELECT count(*) FROM public.messages WHERE in_reply_to_id='${id}' AND metadata->>'commercial_offer_obligation'='true') <> ${!scenario.exempt && !scenario.unaccepted ? 1 : 0} THEN RAISE EXCEPTION 'unexpected offer reservation count'; END IF;
         ${scenario.exempt && !scenario.unaccepted ? `SELECT state,offer_obligation_id INTO result_state,result_offer FROM public.finalize_commercial_free_episode(${final}); IF result_state <> 'completed_exempt' OR result_offer IS NOT NULL THEN RAISE EXCEPTION 'exempt replay changed'; END IF;` : ''}
       END $$;`);
     assert.match(result, /(?:^|\n)1(?:\n|$)/, `${scenario.name}: expected one reserved guidance part`);
@@ -259,8 +259,10 @@ test('commercial reservation persists candidate atomically and finalizes accepte
   const acceptedOffer = prepareOffer(0);
   run(`SET app.dietavity_commercial_episode_enabled='on'; DO $$ DECLARE offer_id uuid; first_claim record; second_claim record; result record; BEGIN
     SELECT a.initial_offer_outbound_id INTO offer_id FROM public.conversation_commercial_access a WHERE a.session_id='${acceptedOffer.session}';
+    IF NOT EXISTS (SELECT 1 FROM public.find_commercial_offer_recovery() f WHERE f.outbound_id=offer_id) THEN RAISE EXCEPTION 'undispatched offer not discovered'; END IF;
     SELECT * INTO first_claim FROM public.claim_commercial_offer_dispatch(${offerPayload('offer_id')});
     IF first_claim.dispatch_state <> 'dispatch' OR first_claim.dispatch_token IS NULL THEN RAISE EXCEPTION 'initial claim missing'; END IF;
+    IF EXISTS (SELECT 1 FROM public.find_commercial_offer_recovery() f WHERE f.outbound_id=offer_id) THEN RAISE EXCEPTION 'live claim discovered'; END IF;
     SELECT * INTO second_claim FROM public.claim_commercial_offer_dispatch(${offerPayload('offer_id')});
     IF second_claim.dispatch_state <> 'busy' OR second_claim.dispatch_token IS NOT NULL THEN RAISE EXCEPTION 'second claim not busy'; END IF;
     SELECT * INTO result FROM public.persist_commercial_offer_result(${resultPayload('offer_id', 'first_claim.dispatch_token', `jsonb_build_object('provider_message_sid','SMbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')`)});
@@ -269,6 +271,7 @@ test('commercial reservation persists candidate atomically and finalizes accepte
     IF result.result_state <> 'accepted' THEN RAISE EXCEPTION 'duplicate changed acceptance'; END IF;
     BEGIN PERFORM * FROM public.persist_commercial_offer_result(${resultPayload('offer_id', "'00000000-0000-4000-8000-000000000099'", `jsonb_build_object('error_code','21617')`)}); RAISE EXCEPTION 'stale token accepted'; EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'COMMERCIAL_OFFER_STALE_TOKEN' THEN RAISE; END IF; END;
     IF NOT EXISTS (SELECT 1 FROM public.messages m WHERE m.id=offer_id AND m.delivery_status='accepted' AND m.provider_message_sid='SMbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' AND m.metadata->>'provider_acceptance_evidence'='message_sid') THEN RAISE EXCEPTION 'acceptance overwritten'; END IF;
+    IF EXISTS (SELECT 1 FROM public.find_commercial_offer_recovery() f WHERE f.outbound_id=offer_id) THEN RAISE EXCEPTION 'accepted offer discovered'; END IF;
     IF NOT EXISTS (SELECT 1 FROM public.messages m WHERE m.id='${acceptedOffer.id}' AND m.processing_outcome='completed' AND m.processing_completed_at IS NOT NULL) THEN RAISE EXCEPTION 'inbound reopened'; END IF;
   END $$;`);
 
@@ -278,12 +281,14 @@ test('commercial reservation persists candidate atomically and finalizes accepte
     SELECT * INTO first_claim FROM public.claim_commercial_offer_dispatch(${offerPayload('offer_id')});
     SELECT * INTO result FROM public.persist_commercial_offer_result(${resultPayload('offer_id', 'first_claim.dispatch_token', `jsonb_build_object('error_code','21617','status_code','400')`)});
     IF result.result_state <> 'failed' OR NOT EXISTS (SELECT 1 FROM public.messages m WHERE m.id=offer_id AND m.metadata->>'provider_error_code'='21617' AND m.metadata->>'provider_acceptance_evidence'='definitive_failure') THEN RAISE EXCEPTION 'definitive rejection missing'; END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.find_commercial_offer_recovery() f WHERE f.outbound_id=offer_id) THEN RAISE EXCEPTION 'eligible 21617 retry not discovered'; END IF;
     SELECT * INTO retry_claim FROM public.claim_commercial_offer_dispatch(${offerPayload('offer_id')});
     IF retry_claim.dispatch_state <> 'dispatch' OR retry_claim.dispatch_token=first_claim.dispatch_token THEN RAISE EXCEPTION 'retry not independently guarded'; END IF;
     BEGIN PERFORM * FROM public.persist_commercial_offer_result(${resultPayload('offer_id', 'first_claim.dispatch_token')}); RAISE EXCEPTION 'old token accepted'; EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'COMMERCIAL_OFFER_STALE_TOKEN' THEN RAISE; END IF; END;
     SELECT * INTO result FROM public.persist_commercial_offer_result(${resultPayload('offer_id', 'retry_claim.dispatch_token', `jsonb_build_object('error_code','21617','status_code','400')`)});
     SELECT * INTO retry_claim FROM public.claim_commercial_offer_dispatch(${offerPayload('offer_id')});
     IF retry_claim.dispatch_state='dispatch' THEN RAISE EXCEPTION 'second redispatch allowed'; END IF;
+    IF EXISTS (SELECT 1 FROM public.find_commercial_offer_recovery() f WHERE f.outbound_id=offer_id) THEN RAISE EXCEPTION 'exhausted retry discovered'; END IF;
     IF NOT EXISTS (SELECT 1 FROM public.messages m WHERE m.id='${rejectedOffer.id}' AND m.processing_outcome='completed') THEN RAISE EXCEPTION 'inbound reopened'; END IF;
   END $$;`);
 
@@ -295,6 +300,7 @@ test('commercial reservation persists candidate atomically and finalizes accepte
     IF result.result_state <> 'reconciliation_required' THEN RAISE EXCEPTION 'ambiguous result not escalated'; END IF;
     SELECT * INTO claim FROM public.claim_commercial_offer_dispatch(${offerPayload('offer_id')});
     IF claim.dispatch_state='dispatch' OR NOT EXISTS (SELECT 1 FROM public.messages m WHERE m.id=offer_id AND m.delivery_status='unknown' AND m.metadata->>'provider_acceptance_evidence'='reconciliation_required') THEN RAISE EXCEPTION 'ambiguous result resent'; END IF;
+    IF EXISTS (SELECT 1 FROM public.find_commercial_offer_recovery() f WHERE f.outbound_id=offer_id) THEN RAISE EXCEPTION 'ambiguous result discovered for automatic recovery'; END IF;
     IF NOT EXISTS (SELECT 1 FROM public.messages m WHERE m.id='${ambiguousOffer.id}' AND m.processing_outcome='completed') THEN RAISE EXCEPTION 'inbound reopened'; END IF;
   END $$;`);
 
@@ -304,6 +310,7 @@ test('commercial reservation persists candidate atomically and finalizes accepte
     SELECT * INTO claim FROM public.claim_commercial_offer_dispatch(${offerPayload('offer_id')});
     SELECT * INTO result FROM public.persist_commercial_offer_result(${resultPayload('offer_id', 'claim.dispatch_token', `jsonb_build_object('error_code','21610','status_code','400')`)});
     IF result.result_state <> 'failed' THEN RAISE EXCEPTION 'definitive failure missing'; END IF;
+    IF EXISTS (SELECT 1 FROM public.find_commercial_offer_recovery() f WHERE f.outbound_id=offer_id) THEN RAISE EXCEPTION 'non-21617 failure discovered'; END IF;
     SELECT * INTO claim FROM public.claim_commercial_offer_dispatch(${offerPayload('offer_id')});
     IF claim.dispatch_state='dispatch' OR NOT EXISTS (SELECT 1 FROM public.messages m WHERE m.id=offer_id AND m.metadata->>'provider_error_code'='21610') THEN RAISE EXCEPTION 'non-21617 failure retried'; END IF;
   END $$;`);
@@ -314,8 +321,10 @@ test('commercial reservation persists candidate atomically and finalizes accepte
     SELECT * INTO claim FROM public.claim_commercial_offer_dispatch(${offerPayload('offer_id')});
     original_token:=claim.dispatch_token;
     UPDATE public.messages m SET metadata=jsonb_set(m.metadata,'{commercial_offer_claimed_at}',to_jsonb((now()-interval '16 minutes')::text)) WHERE m.id=offer_id;
+    IF NOT EXISTS (SELECT 1 FROM public.find_commercial_offer_recovery() f WHERE f.outbound_id=offer_id) THEN RAISE EXCEPTION 'abandoned claim not discovered'; END IF;
     SELECT * INTO claim FROM public.claim_commercial_offer_dispatch(${offerPayload('offer_id')});
     IF claim.dispatch_state <> 'reconciliation_required' OR claim.dispatch_token IS NOT NULL THEN RAISE EXCEPTION 'abandoned claim retried'; END IF;
+    IF EXISTS (SELECT 1 FROM public.find_commercial_offer_recovery() f WHERE f.outbound_id=offer_id) THEN RAISE EXCEPTION 'escalated claim rediscovered'; END IF;
     SELECT * INTO result FROM public.persist_commercial_offer_result(${resultPayload('offer_id', 'original_token', `jsonb_build_object('provider_message_sid','SMcccccccccccccccccccccccccccccccc')`)});
     IF result.result_state <> 'accepted' THEN RAISE EXCEPTION 'late current-token evidence lost'; END IF;
   END $$;`);
@@ -331,9 +340,33 @@ test('commercial reservation persists candidate atomically and finalizes accepte
         SELECT a.initial_offer_outbound_id INTO offer_id FROM public.conversation_commercial_access a WHERE a.session_id='${item.session}';
         SELECT * INTO claim FROM public.claim_commercial_offer_dispatch(${offerPayload('offer_id')});
         IF claim.dispatch_state <> 'suppressed' OR claim.dispatch_token IS NOT NULL THEN RAISE EXCEPTION 'changed authorization dispatched'; END IF;
+        IF EXISTS (SELECT 1 FROM public.find_commercial_offer_recovery() f WHERE f.outbound_id=offer_id) THEN RAISE EXCEPTION 'suppressed offer discovered'; END IF;
         IF NOT EXISTS (SELECT 1 FROM public.messages m WHERE m.id='${item.id}' AND m.processing_outcome='completed' AND m.processing_completed_at IS NOT NULL) THEN RAISE EXCEPTION 'suppression reopened inbound'; END IF;
       END $$;`);
   }
+
+  for (const [index, newerBeforeFinalization] of [false, true].entries()) {
+    const anchor = `00000000-0000-4000-8000-${String(911 + index).padStart(12, '0')}`;
+    const member = `00000000-0000-4000-8000-${String(921 + index).padStart(12, '0')}`;
+    const session = `synthetic-group-offer-${index}`;
+    const final = payload({ inbound_message_id: anchor, session_id: session, processing_owner: 'owner' });
+    const independent = `INSERT INTO public.messages(session_id,direction,body,processing_order) VALUES('${session}','inbound','decisión independiente',3);`;
+    run(`SET app.dietavity_commercial_episode_enabled='on';
+      INSERT INTO public.messages(id,session_id,direction,body,processing_order,processing_owner,processing_lease_until,metadata) VALUES
+        ('${anchor}','${session}','inbound','necesito ayuda',1,'owner',now()+interval '1 hour',jsonb_build_object('turn_anchor_id','${anchor}')),
+        ('${member}','${session}','inbound','con esta comida',2,'owner',now()+interval '1 hour',jsonb_build_object('turn_anchor_id','${anchor}'));
+      SELECT count(*) FROM public.reserve_conversation_v4_reply_with_commercial_candidate(${payload(reservation(anchor, session))});
+      UPDATE public.messages SET delivery_status='accepted',provider_message_sid='SMaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' WHERE in_reply_to_id='${anchor}' AND direction='outbound';
+      ${newerBeforeFinalization ? independent : ''}
+      DO $$ DECLARE result record; claim record; BEGIN
+        SELECT * INTO result FROM public.finalize_commercial_free_episode(${final});
+        IF result.state <> '${newerBeforeFinalization ? 'consumed_offer_deferred' : 'consumed_offer_obligated'}' THEN RAISE EXCEPTION 'group offer finalization incorrect: %',result.state; END IF;
+        IF (SELECT count(*) FROM public.messages m WHERE m.id IN ('${anchor}','${member}') AND m.processing_outcome='completed')<>2 THEN RAISE EXCEPTION 'group not completed'; END IF;
+        ${newerBeforeFinalization ? `IF result.offer_obligation_id IS NOT NULL OR EXISTS(SELECT 1 FROM public.messages m WHERE m.in_reply_to_id='${anchor}' AND m.metadata->>'commercial_offer_obligation'='true') THEN RAISE EXCEPTION 'independent turn failed to defer offer'; END IF;` : `IF result.offer_obligation_id IS NULL THEN RAISE EXCEPTION 'same-turn member suppressed offer'; END IF; SELECT * INTO claim FROM public.claim_commercial_offer_dispatch(${offerPayload('result.offer_obligation_id')}); IF claim.dispatch_state <> 'dispatch' THEN RAISE EXCEPTION 'same-turn member suppressed dispatch'; END IF;`}
+      END $$;`);
+  }
+  // A genuinely newer independent inbound after obligation creation still
+  // suppresses the claim; the earlier authorization-change matrix exercises it.
 
   const concurrentOffer = prepareOffer(20);
   const offerId = run(`SELECT a.initial_offer_outbound_id FROM public.conversation_commercial_access a WHERE a.session_id='${concurrentOffer.session}';`).trim();
