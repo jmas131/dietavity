@@ -243,4 +243,110 @@ test('commercial reservation persists candidate atomically and finalizes accepte
     }
     assert.deepEqual(recoveryOutput.trim().split('\n').slice(-3), commercial ? ['1', '1', '1'] : ['1', '0', '0'], `${session}: guidance and commercial side effects`);
   }
+
+  function prepareOffer(index) {
+    const id = `00000000-0000-4000-8000-${String(801 + index).padStart(12, '0')}`;
+    const session = `synthetic-offer-${index}`;
+    run(`SET app.dietavity_commercial_episode_enabled='on';
+      INSERT INTO public.messages(id,session_id,direction,body,processing_order,processing_owner,processing_lease_until) VALUES('${id}','${session}','inbound','ayuda',1,'owner',now()+interval '1 hour');
+      SELECT count(*) FROM public.reserve_conversation_v4_reply_with_commercial_candidate(${payload(reservation(id, session))});
+      UPDATE public.messages SET delivery_status='accepted',provider_message_sid='SMaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' WHERE in_reply_to_id='${id}';
+      SELECT state FROM public.finalize_commercial_free_episode(${payload({ inbound_message_id: id, session_id: session, processing_owner: 'owner' })});`);
+    return { id, session };
+  }
+  const offerPayload = offerIdSql => `jsonb_build_object('outbound_id',${offerIdSql}::text,'processing_owner','offer-worker')`;
+  const resultPayload = (offerSql, tokenSql, extra = "'{}'::jsonb") => `jsonb_build_object('outbound_id',${offerSql}::text,'dispatch_token',${tokenSql}) || ${extra}`;
+  const acceptedOffer = prepareOffer(0);
+  run(`SET app.dietavity_commercial_episode_enabled='on'; DO $$ DECLARE offer_id uuid; first_claim record; second_claim record; result record; BEGIN
+    SELECT a.initial_offer_outbound_id INTO offer_id FROM public.conversation_commercial_access a WHERE a.session_id='${acceptedOffer.session}';
+    SELECT * INTO first_claim FROM public.claim_commercial_offer_dispatch(${offerPayload('offer_id')});
+    IF first_claim.dispatch_state <> 'dispatch' OR first_claim.dispatch_token IS NULL THEN RAISE EXCEPTION 'initial claim missing'; END IF;
+    SELECT * INTO second_claim FROM public.claim_commercial_offer_dispatch(${offerPayload('offer_id')});
+    IF second_claim.dispatch_state <> 'busy' OR second_claim.dispatch_token IS NOT NULL THEN RAISE EXCEPTION 'second claim not busy'; END IF;
+    SELECT * INTO result FROM public.persist_commercial_offer_result(${resultPayload('offer_id', 'first_claim.dispatch_token', `jsonb_build_object('provider_message_sid','SMbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')`)});
+    IF result.result_state <> 'accepted' THEN RAISE EXCEPTION 'acceptance missing'; END IF;
+    SELECT * INTO result FROM public.persist_commercial_offer_result(${resultPayload('offer_id', 'first_claim.dispatch_token', `jsonb_build_object('error_code','21617')`)});
+    IF result.result_state <> 'accepted' THEN RAISE EXCEPTION 'duplicate changed acceptance'; END IF;
+    BEGIN PERFORM * FROM public.persist_commercial_offer_result(${resultPayload('offer_id', "'00000000-0000-4000-8000-000000000099'", `jsonb_build_object('error_code','21617')`)}); RAISE EXCEPTION 'stale token accepted'; EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'COMMERCIAL_OFFER_STALE_TOKEN' THEN RAISE; END IF; END;
+    IF NOT EXISTS (SELECT 1 FROM public.messages m WHERE m.id=offer_id AND m.delivery_status='accepted' AND m.provider_message_sid='SMbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' AND m.metadata->>'provider_acceptance_evidence'='message_sid') THEN RAISE EXCEPTION 'acceptance overwritten'; END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.messages m WHERE m.id='${acceptedOffer.id}' AND m.processing_outcome='completed' AND m.processing_completed_at IS NOT NULL) THEN RAISE EXCEPTION 'inbound reopened'; END IF;
+  END $$;`);
+
+  const rejectedOffer = prepareOffer(1);
+  run(`SET app.dietavity_commercial_episode_enabled='on'; DO $$ DECLARE offer_id uuid; first_claim record; retry_claim record; result record; BEGIN
+    SELECT a.initial_offer_outbound_id INTO offer_id FROM public.conversation_commercial_access a WHERE a.session_id='${rejectedOffer.session}';
+    SELECT * INTO first_claim FROM public.claim_commercial_offer_dispatch(${offerPayload('offer_id')});
+    SELECT * INTO result FROM public.persist_commercial_offer_result(${resultPayload('offer_id', 'first_claim.dispatch_token', `jsonb_build_object('error_code','21617','status_code','400')`)});
+    IF result.result_state <> 'failed' OR NOT EXISTS (SELECT 1 FROM public.messages m WHERE m.id=offer_id AND m.metadata->>'provider_error_code'='21617' AND m.metadata->>'provider_acceptance_evidence'='definitive_failure') THEN RAISE EXCEPTION 'definitive rejection missing'; END IF;
+    SELECT * INTO retry_claim FROM public.claim_commercial_offer_dispatch(${offerPayload('offer_id')});
+    IF retry_claim.dispatch_state <> 'dispatch' OR retry_claim.dispatch_token=first_claim.dispatch_token THEN RAISE EXCEPTION 'retry not independently guarded'; END IF;
+    BEGIN PERFORM * FROM public.persist_commercial_offer_result(${resultPayload('offer_id', 'first_claim.dispatch_token')}); RAISE EXCEPTION 'old token accepted'; EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'COMMERCIAL_OFFER_STALE_TOKEN' THEN RAISE; END IF; END;
+    SELECT * INTO result FROM public.persist_commercial_offer_result(${resultPayload('offer_id', 'retry_claim.dispatch_token', `jsonb_build_object('error_code','21617','status_code','400')`)});
+    SELECT * INTO retry_claim FROM public.claim_commercial_offer_dispatch(${offerPayload('offer_id')});
+    IF retry_claim.dispatch_state='dispatch' THEN RAISE EXCEPTION 'second redispatch allowed'; END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.messages m WHERE m.id='${rejectedOffer.id}' AND m.processing_outcome='completed') THEN RAISE EXCEPTION 'inbound reopened'; END IF;
+  END $$;`);
+
+  const ambiguousOffer = prepareOffer(2);
+  run(`SET app.dietavity_commercial_episode_enabled='on'; DO $$ DECLARE offer_id uuid; claim record; result record; BEGIN
+    SELECT a.initial_offer_outbound_id INTO offer_id FROM public.conversation_commercial_access a WHERE a.session_id='${ambiguousOffer.session}';
+    SELECT * INTO claim FROM public.claim_commercial_offer_dispatch(${offerPayload('offer_id')});
+    SELECT * INTO result FROM public.persist_commercial_offer_result(${resultPayload('offer_id', 'claim.dispatch_token', `jsonb_build_object('status_code','503')`)});
+    IF result.result_state <> 'reconciliation_required' THEN RAISE EXCEPTION 'ambiguous result not escalated'; END IF;
+    SELECT * INTO claim FROM public.claim_commercial_offer_dispatch(${offerPayload('offer_id')});
+    IF claim.dispatch_state='dispatch' OR NOT EXISTS (SELECT 1 FROM public.messages m WHERE m.id=offer_id AND m.delivery_status='unknown' AND m.metadata->>'provider_acceptance_evidence'='reconciliation_required') THEN RAISE EXCEPTION 'ambiguous result resent'; END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.messages m WHERE m.id='${ambiguousOffer.id}' AND m.processing_outcome='completed') THEN RAISE EXCEPTION 'inbound reopened'; END IF;
+  END $$;`);
+
+  const otherRejection = prepareOffer(3);
+  run(`SET app.dietavity_commercial_episode_enabled='on'; DO $$ DECLARE offer_id uuid; claim record; result record; BEGIN
+    SELECT a.initial_offer_outbound_id INTO offer_id FROM public.conversation_commercial_access a WHERE a.session_id='${otherRejection.session}';
+    SELECT * INTO claim FROM public.claim_commercial_offer_dispatch(${offerPayload('offer_id')});
+    SELECT * INTO result FROM public.persist_commercial_offer_result(${resultPayload('offer_id', 'claim.dispatch_token', `jsonb_build_object('error_code','21610','status_code','400')`)});
+    IF result.result_state <> 'failed' THEN RAISE EXCEPTION 'definitive failure missing'; END IF;
+    SELECT * INTO claim FROM public.claim_commercial_offer_dispatch(${offerPayload('offer_id')});
+    IF claim.dispatch_state='dispatch' OR NOT EXISTS (SELECT 1 FROM public.messages m WHERE m.id=offer_id AND m.metadata->>'provider_error_code'='21610') THEN RAISE EXCEPTION 'non-21617 failure retried'; END IF;
+  END $$;`);
+
+  const abandonedOffer = prepareOffer(4);
+  run(`SET app.dietavity_commercial_episode_enabled='on'; DO $$ DECLARE offer_id uuid; claim record; original_token text; result record; BEGIN
+    SELECT a.initial_offer_outbound_id INTO offer_id FROM public.conversation_commercial_access a WHERE a.session_id='${abandonedOffer.session}';
+    SELECT * INTO claim FROM public.claim_commercial_offer_dispatch(${offerPayload('offer_id')});
+    original_token:=claim.dispatch_token;
+    UPDATE public.messages m SET metadata=jsonb_set(m.metadata,'{commercial_offer_claimed_at}',to_jsonb((now()-interval '16 minutes')::text)) WHERE m.id=offer_id;
+    SELECT * INTO claim FROM public.claim_commercial_offer_dispatch(${offerPayload('offer_id')});
+    IF claim.dispatch_state <> 'reconciliation_required' OR claim.dispatch_token IS NOT NULL THEN RAISE EXCEPTION 'abandoned claim retried'; END IF;
+    SELECT * INTO result FROM public.persist_commercial_offer_result(${resultPayload('offer_id', 'original_token', `jsonb_build_object('provider_message_sid','SMcccccccccccccccccccccccccccccccc')`)});
+    IF result.result_state <> 'accepted' THEN RAISE EXCEPTION 'late current-token evidence lost'; END IF;
+  END $$;`);
+
+  for (const [index, reason] of ['disabled','paid','trial','optout','newer'].entries()) {
+    const item = prepareOffer(10 + index);
+    run(`SET app.dietavity_commercial_episode_enabled='on';
+      ${reason === 'disabled' ? "SET app.dietavity_commercial_episode_enabled='off';" : ''}
+      ${reason === 'paid' || reason === 'trial' ? `INSERT INTO public.commercial_entitlements(session_id,kind,status,starts_at,ends_at,source_reference) VALUES('${item.session}','${reason === 'paid' ? 'paid_90_day' : 'promised_trial'}','active',now()-interval '1 hour',now()+interval '1 day','offer-auth-${index}');` : ''}
+      ${reason === 'optout' ? `INSERT INTO public.whatsapp_proactive_suppressions(whatsapp_identity,source_inbound_message_id) VALUES('${item.session}','${item.id}');` : ''}
+      ${reason === 'newer' ? `INSERT INTO public.messages(session_id,direction,processing_order) VALUES('${item.session}','inbound',2);` : ''}
+      DO $$ DECLARE offer_id uuid; claim record; BEGIN
+        SELECT a.initial_offer_outbound_id INTO offer_id FROM public.conversation_commercial_access a WHERE a.session_id='${item.session}';
+        SELECT * INTO claim FROM public.claim_commercial_offer_dispatch(${offerPayload('offer_id')});
+        IF claim.dispatch_state <> 'suppressed' OR claim.dispatch_token IS NOT NULL THEN RAISE EXCEPTION 'changed authorization dispatched'; END IF;
+        IF NOT EXISTS (SELECT 1 FROM public.messages m WHERE m.id='${item.id}' AND m.processing_outcome='completed' AND m.processing_completed_at IS NOT NULL) THEN RAISE EXCEPTION 'suppression reopened inbound'; END IF;
+      END $$;`);
+  }
+
+  const concurrentOffer = prepareOffer(20);
+  const offerId = run(`SELECT a.initial_offer_outbound_id FROM public.conversation_commercial_access a WHERE a.session_id='${concurrentOffer.session}';`).trim();
+  const claimPayload = payload({ outbound_id: offerId, processing_owner: 'offer-worker' });
+  const claimA = runAsync(`BEGIN; SET LOCAL app.dietavity_commercial_episode_enabled='on'; SELECT dispatch_state FROM public.claim_commercial_offer_dispatch(${claimPayload}); SELECT pg_sleep(3); COMMIT;`);
+  let offerLocked = false;
+  for (let attempt = 0; attempt < 25 && !offerLocked; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+    offerLocked = run(`SELECT NOT pg_try_advisory_xact_lock(hashtextextended('${concurrentOffer.session}',17));`).trim() === 't';
+  }
+  assert.ok(offerLocked, 'first offer claim must hold the session lock');
+  const claimB = runAsync(`SET app.dietavity_commercial_episode_enabled='on'; SELECT dispatch_state FROM public.claim_commercial_offer_dispatch(${claimPayload});`);
+  const [firstClaim, competingClaim] = await Promise.all([claimA, claimB]);
+  assert.match(firstClaim, /(?:^|\n)dispatch(?:\n|$)/);
+  assert.match(competingClaim, /(?:^|\n)busy(?:\n|$)/);
 });

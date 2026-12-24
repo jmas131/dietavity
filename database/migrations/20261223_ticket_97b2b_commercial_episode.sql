@@ -129,37 +129,76 @@ $$;
 CREATE FUNCTION public.claim_commercial_offer_dispatch(p jsonb)
 RETURNS TABLE(dispatch_state text, outbound_id uuid, session_id text, body text, idempotency_key text, dispatch_token text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
-DECLARE offer public.messages%ROWTYPE; access public.conversation_commercial_access%ROWTYPE; token text;
+DECLARE offer public.messages%ROWTYPE; access public.conversation_commercial_access%ROWTYPE; token text; identity text;
 BEGIN
   IF jsonb_typeof(p) <> 'object' OR NOT (p ?& ARRAY['outbound_id','processing_owner'])
     OR EXISTS (SELECT 1 FROM jsonb_object_keys(p) k WHERE k NOT IN ('outbound_id','processing_owner'))
     OR NULLIF(btrim(p->>'processing_owner'),'') IS NULL THEN RAISE EXCEPTION 'COMMERCIAL_OFFER_CLAIM_INVALID'; END IF;
-  SELECT * INTO offer FROM public.messages WHERE id=(p->>'outbound_id')::uuid AND direction='outbound'
-    AND metadata->>'commercial_offer_obligation'='true' FOR UPDATE;
+  SELECT m.session_id INTO identity FROM public.messages m WHERE m.id=(p->>'outbound_id')::uuid AND m.direction='outbound' AND m.metadata->>'commercial_offer_obligation'='true';
   IF NOT FOUND THEN RAISE EXCEPTION 'COMMERCIAL_OFFER_UNKNOWN'; END IF;
-  PERFORM pg_advisory_xact_lock(hashtextextended(offer.session_id,17));
-  SELECT * INTO access FROM public.conversation_commercial_access WHERE session_id=offer.session_id FOR UPDATE;
+  PERFORM pg_advisory_xact_lock(hashtextextended(identity,17));
+  SELECT m.* INTO offer FROM public.messages m WHERE m.id=(p->>'outbound_id')::uuid AND m.session_id=identity AND m.direction='outbound' AND m.metadata->>'commercial_offer_obligation'='true' FOR UPDATE;
+  SELECT a.* INTO access FROM public.conversation_commercial_access a WHERE a.session_id=identity AND a.initial_offer_outbound_id=offer.id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'COMMERCIAL_OFFER_STATE_INVALID'; END IF;
   IF offer.delivery_status IN ('accepted','scheduled','sent','delivered') AND (offer.provider_message_sid ~ '^(SM|MM)[0-9a-fA-F]{32}$' OR offer.metadata->>'provider_acceptance_evidence'='message_sid') THEN
-    UPDATE public.conversation_commercial_access SET initial_offer_state='accepted',updated_at=now() WHERE session_id=offer.session_id;
+    UPDATE public.conversation_commercial_access a SET initial_offer_state='accepted',updated_at=now() WHERE a.session_id=identity;
     RETURN QUERY SELECT 'accepted'::text,offer.id,offer.session_id,offer.body,offer.idempotency_key,NULL::text; RETURN;
+  END IF;
+  IF access.initial_offer_state='reserved' AND offer.delivery_status='pending' THEN
+    IF COALESCE((offer.metadata->>'commercial_offer_claimed_at')::timestamptz, '-infinity'::timestamptz) > now()-interval '15 minutes' THEN
+      RETURN QUERY SELECT 'busy'::text,offer.id,offer.session_id,NULL::text,offer.idempotency_key,NULL::text; RETURN;
+    END IF;
+    UPDATE public.conversation_commercial_access a SET initial_offer_state='reconciliation_required',updated_at=now() WHERE a.session_id=identity;
+    RETURN QUERY SELECT 'reconciliation_required'::text,offer.id,offer.session_id,NULL::text,offer.idempotency_key,NULL::text; RETURN;
   END IF;
   IF NOT public.commercial_episode_feature_enabled() OR EXISTS(SELECT 1 FROM public.whatsapp_proactive_suppressions s WHERE s.whatsapp_identity=offer.session_id)
     OR EXISTS(SELECT 1 FROM public.messages newer WHERE newer.session_id=offer.session_id AND newer.direction='inbound' AND newer.processing_order>(SELECT processing_order FROM public.messages WHERE id=offer.in_reply_to_id))
     OR EXISTS(SELECT 1 FROM public.commercial_entitlements e WHERE e.status='active' AND e.starts_at<=now() AND e.ends_at>now() AND (e.session_id=offer.session_id OR (offer.user_id IS NOT NULL AND e.user_id=offer.user_id))) THEN
     UPDATE public.messages SET delivery_status='failed',metadata=metadata||jsonb_build_object('commercial_offer_suppressed_at',now(),'commercial_offer_suppression','authorization_changed') WHERE id=offer.id AND delivery_status='pending';
-    UPDATE public.conversation_commercial_access SET initial_offer_state='deferred',updated_at=now() WHERE session_id=offer.session_id;
+    UPDATE public.conversation_commercial_access a SET initial_offer_state='deferred',updated_at=now() WHERE a.session_id=identity;
     RETURN QUERY SELECT 'suppressed'::text,offer.id,offer.session_id,offer.body,offer.idempotency_key,NULL::text; RETURN;
   END IF;
-  IF offer.delivery_status='failed' AND offer.metadata->>'provider_error_code'='21617' AND NOT(offer.metadata ? 'commercial_offer_redispatch_token') THEN
-    token:=gen_random_uuid()::text; UPDATE public.messages SET delivery_status='pending',metadata=metadata||jsonb_build_object('commercial_offer_redispatch_token',token,'commercial_offer_claimed_at',now()) WHERE id=offer.id;
-  ELSIF offer.delivery_status='pending' AND offer.provider_message_sid IS NULL AND NOT(offer.metadata ? 'commercial_offer_dispatch_token') THEN
-    token:=gen_random_uuid()::text; UPDATE public.messages SET metadata=metadata||jsonb_build_object('commercial_offer_dispatch_token',token,'commercial_offer_claimed_at',now()) WHERE id=offer.id;
+  IF access.initial_offer_state='failed' AND offer.delivery_status='failed' AND offer.metadata->>'provider_error_code'='21617' AND offer.metadata->>'provider_acceptance_evidence'='definitive_failure' AND NOT(offer.metadata ? 'commercial_offer_redispatch_token') THEN
+    token:=gen_random_uuid()::text; UPDATE public.messages m SET delivery_status='pending',metadata=m.metadata||jsonb_build_object('commercial_offer_redispatch_token',token,'commercial_offer_dispatch_token',token,'commercial_offer_claimed_at',now()) WHERE m.id=offer.id;
+  ELSIF access.initial_offer_state='obligated' AND offer.delivery_status='pending' AND offer.provider_message_sid IS NULL AND NOT(offer.metadata ? 'commercial_offer_dispatch_token') THEN
+    token:=gen_random_uuid()::text; UPDATE public.messages m SET metadata=m.metadata||jsonb_build_object('commercial_offer_dispatch_token',token,'commercial_offer_claimed_at',now()) WHERE m.id=offer.id;
   ELSE
-    UPDATE public.conversation_commercial_access SET initial_offer_state='reconciliation_required',updated_at=now() WHERE session_id=offer.session_id;
+    UPDATE public.conversation_commercial_access a SET initial_offer_state='reconciliation_required',updated_at=now() WHERE a.session_id=identity AND a.initial_offer_state NOT IN ('failed','deferred','accepted');
     RETURN QUERY SELECT 'reconciliation_required'::text,offer.id,offer.session_id,offer.body,offer.idempotency_key,NULL::text; RETURN;
   END IF;
-  UPDATE public.conversation_commercial_access SET initial_offer_state='reserved',updated_at=now() WHERE session_id=offer.session_id;
+  UPDATE public.conversation_commercial_access a SET initial_offer_state='reserved',updated_at=now() WHERE a.session_id=identity;
   RETURN QUERY SELECT 'dispatch'::text,offer.id,offer.session_id,offer.body,offer.idempotency_key,token;
+END;
+$$;
+
+-- Persist provider evidence once for the currently claimed attempt. An expired
+-- or ambiguous submission is never automatically retried without evidence.
+CREATE FUNCTION public.persist_commercial_offer_result(p jsonb)
+RETURNS TABLE(result_state text, outbound_id uuid)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE identity text; offer public.messages%ROWTYPE; access public.conversation_commercial_access%ROWTYPE; final_state text; code text; sid text; provider_status text; http_status integer;
+BEGIN
+  IF jsonb_typeof(p)<>'object' OR NOT(p ?& ARRAY['outbound_id','dispatch_token']) OR EXISTS (SELECT 1 FROM jsonb_object_keys(p) k WHERE k NOT IN ('outbound_id','dispatch_token','provider_message_sid','provider_status','status_code','error_code')) OR COALESCE(p->>'dispatch_token','') !~ '^[0-9a-fA-F-]{36}$' THEN RAISE EXCEPTION 'COMMERCIAL_OFFER_RESULT_INVALID'; END IF;
+  SELECT m.session_id INTO identity FROM public.messages m WHERE m.id=(p->>'outbound_id')::uuid AND m.direction='outbound' AND m.metadata->>'commercial_offer_obligation'='true';
+  IF NOT FOUND THEN RAISE EXCEPTION 'COMMERCIAL_OFFER_UNKNOWN'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended(identity,17));
+  SELECT m.* INTO offer FROM public.messages m WHERE m.id=(p->>'outbound_id')::uuid AND m.session_id=identity FOR UPDATE;
+  SELECT a.* INTO access FROM public.conversation_commercial_access a WHERE a.session_id=identity AND a.initial_offer_outbound_id=offer.id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'COMMERCIAL_OFFER_STATE_INVALID'; END IF;
+  IF offer.metadata->>'commercial_offer_dispatch_token' IS DISTINCT FROM p->>'dispatch_token' THEN RAISE EXCEPTION 'COMMERCIAL_OFFER_STALE_TOKEN'; END IF;
+  IF offer.metadata->>'commercial_offer_result_token'=p->>'dispatch_token' THEN RETURN QUERY SELECT access.initial_offer_state,offer.id; RETURN; END IF;
+  IF access.initial_offer_state NOT IN ('reserved','reconciliation_required') OR offer.delivery_status <> 'pending' OR offer.provider_message_sid IS NOT NULL THEN RAISE EXCEPTION 'COMMERCIAL_OFFER_RESULT_CONFLICT'; END IF;
+  code:=NULLIF(p->>'error_code',''); sid:=NULLIF(p->>'provider_message_sid',''); provider_status:=NULLIF(lower(p->>'provider_status'),'');
+  IF code IS NOT NULL AND code !~ '^[A-Za-z0-9._:-]{1,80}$' THEN RAISE EXCEPTION 'COMMERCIAL_OFFER_RESULT_INVALID'; END IF;
+  IF provider_status IS NOT NULL AND provider_status !~ '^[a-z_]{1,40}$' THEN RAISE EXCEPTION 'COMMERCIAL_OFFER_RESULT_INVALID'; END IF;
+  IF COALESCE(p->>'status_code','') <> '' AND p->>'status_code' !~ '^[1-5][0-9]{2}$' THEN RAISE EXCEPTION 'COMMERCIAL_OFFER_RESULT_INVALID'; END IF;
+  http_status:=NULLIF(p->>'status_code','')::integer;
+  final_state:=CASE WHEN sid ~ '^(SM|MM)[0-9a-fA-F]{32}$' THEN 'accepted' WHEN code='21617' OR http_status BETWEEN 400 AND 499 OR provider_status IN ('failed','canceled','undelivered') THEN 'failed' ELSE 'reconciliation_required' END;
+  UPDATE public.messages m SET provider_message_sid=CASE WHEN final_state='accepted' THEN sid ELSE NULL END,
+    delivery_status=CASE WHEN final_state='reconciliation_required' THEN 'unknown' ELSE final_state END,
+    metadata=m.metadata||jsonb_strip_nulls(jsonb_build_object('commercial_offer_result_token',p->>'dispatch_token','provider_error_code',code,'provider_status',provider_status,'provider_http_status',http_status,'provider_acceptance_evidence',CASE WHEN final_state='accepted' THEN 'message_sid' WHEN final_state='failed' THEN 'definitive_failure' ELSE 'reconciliation_required' END,'commercial_offer_result_at',now())) WHERE m.id=offer.id;
+  UPDATE public.conversation_commercial_access a SET initial_offer_state=final_state,updated_at=now() WHERE a.session_id=identity;
+  RETURN QUERY SELECT final_state,offer.id;
 END;
 $$;
 
@@ -190,8 +229,8 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.commercial_episode_feature_enabled(), public.read_conversation_commercial_episode(text,uuid), public.finalize_commercial_free_episode(jsonb), public.claim_commercial_offer_dispatch(jsonb), public.find_commercial_offer_recovery(), public.reserve_conversation_v4_reply_with_commercial_candidate(jsonb) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.read_conversation_commercial_episode(text,uuid), public.finalize_commercial_free_episode(jsonb), public.claim_commercial_offer_dispatch(jsonb), public.find_commercial_offer_recovery(), public.reserve_conversation_v4_reply_with_commercial_candidate(jsonb) TO service_role;
+REVOKE ALL ON FUNCTION public.commercial_episode_feature_enabled(), public.read_conversation_commercial_episode(text,uuid), public.finalize_commercial_free_episode(jsonb), public.claim_commercial_offer_dispatch(jsonb), public.persist_commercial_offer_result(jsonb), public.find_commercial_offer_recovery(), public.reserve_conversation_v4_reply_with_commercial_candidate(jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.read_conversation_commercial_episode(text,uuid), public.finalize_commercial_free_episode(jsonb), public.claim_commercial_offer_dispatch(jsonb), public.persist_commercial_offer_result(jsonb), public.find_commercial_offer_recovery(), public.reserve_conversation_v4_reply_with_commercial_candidate(jsonb) TO service_role;
 COMMENT ON TABLE public.conversation_commercial_access IS 'Authoritative session-scoped free-episode and initial-offer state; never inferred from conversation text.';
 COMMENT ON TABLE public.commercial_entitlements IS 'Backend-only verified paid or grandfathered access grants; payment processing remains separate.';
 COMMIT;

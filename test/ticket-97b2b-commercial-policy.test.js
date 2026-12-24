@@ -110,3 +110,17 @@ test('commercial completion routes only a real offer id to dispatch and resumes 
   assert.deepEqual(outputs, [['Claim Commercial Offer Dispatch'], ['Resume FIFO After Commercial Completion'], ['Fail Closed Commercial Finalization']]);
   assert.equal(workflow.connections['Resume FIFO After Commercial Completion'].main[0][0].node, 'Claim Next Session Inbound');
 });
+
+test('commercial offer provider results use the token-checked RPC and synchronized SQL', () => {
+  const fs = require('node:fs'); const path = require('node:path');
+  const root = path.join(__dirname, '..');
+  const sql = ['database/migrations/20261223_ticket_97b2b_commercial_episode.sql', 'database/schema.sql'].map(file => fs.readFileSync(path.join(root, file), 'utf8'));
+  const section = source => source.slice(source.indexOf('CREATE FUNCTION public.claim_commercial_offer_dispatch(p jsonb)'), source.indexOf('CREATE FUNCTION public.find_commercial_offer_recovery()'));
+  assert.equal(section(sql[0]).trim(), section(sql[1]).trim());
+  assert.match(section(sql[0]), /COMMERCIAL_OFFER_STALE_TOKEN/);
+  assert.match(section(sql[0]), /'busy'::text/);
+  const workflow = require('../n8n/Dietavity Sales Engine (Ticket 10).json');
+  const node = workflow.nodes.find(value => value.name === 'Persist Commercial Offer Delivery');
+  assert.match(node.parameters.query, /persist_commercial_offer_result/);
+  assert.match(node.parameters.options.queryReplacement, /Claim Commercial Offer Dispatch.*dispatch_token/);
+});
