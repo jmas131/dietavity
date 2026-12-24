@@ -2,11 +2,12 @@
 
 // Run only against a fresh, disposable database on the dedicated loopback port.
 // LOCAL_SUPABASE_DB_URL=postgresql://postgres:postgres@127.0.0.1:55439/dietavity_97b2b_test node --test test/ticket-97b2b-commercial.postgres.integration.test.js
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { CLAIM_NEXT_INBOUND_SQL } = require('../lib/session-ordering');
 
 const url = process.env.LOCAL_SUPABASE_DB_URL;
 const psql = process.env.PSQL_BIN || '/opt/homebrew/opt/libpq/bin/psql';
@@ -19,6 +20,17 @@ function run(sql) {
   assert.equal(r.status, 0, r.stderr);
   return r.stdout;
 }
+function runAsync(sql) {
+  const child = spawn(psql, [url, '-X', '-A', '-t', '-v', 'ON_ERROR_STOP=1'], { stdio: ['pipe', 'pipe', 'pipe'] });
+  let stdout = ''; let stderr = '';
+  child.stdout.on('data', chunk => { stdout += chunk; });
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  child.stdin.end(sql);
+  return new Promise((resolve, reject) => {
+    child.on('error', reject);
+    child.on('close', code => code === 0 ? resolve(stdout) : reject(new Error(stderr)));
+  });
+}
 function reservation(id, session, owner = 'owner') {
   return { in_reply_to_id: id, session_id: session, processing_owner: owner,
     base_idempotency_key: `reply:${id}:v4`, logical_body: 'Respuesta sintética',
@@ -26,7 +38,7 @@ function reservation(id, session, owner = 'owner') {
     proactive_outcome: 'open', proactive_outcome_status: 'valid', commercial_candidate: true };
 }
 
-test('commercial reservation persists candidate atomically and finalizes accepted guidance', { skip: !url ? 'LOCAL_SUPABASE_DB_URL is required' : false }, () => {
+test('commercial reservation persists candidate atomically and finalizes accepted guidance', { skip: !url ? 'LOCAL_SUPABASE_DB_URL is required' : false }, async () => {
   assert.equal(local(url), true, 'requires dedicated dietavity_97b2b_test database on loopback port 55439');
   run(`DO $$ BEGIN
     IF current_database() <> 'dietavity_97b2b_test' OR EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','S')) OR EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public') THEN RAISE EXCEPTION 'requires fresh dedicated database'; END IF;
@@ -36,13 +48,16 @@ test('commercial reservation persists candidate atomically and finalizes accepte
   END $$;
   CREATE EXTENSION IF NOT EXISTS pgcrypto;
   CREATE TABLE public.users(id uuid PRIMARY KEY);
-  CREATE TABLE public.messages(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid REFERENCES public.users(id), session_id text NOT NULL, direction text NOT NULL, body text, message_kind text, provider text, idempotency_key text, in_reply_to_id uuid REFERENCES public.messages(id), delivery_status text, metadata jsonb NOT NULL DEFAULT '{}'::jsonb, assistant_response text, provider_message_sid text, timestamp timestamptz NOT NULL DEFAULT now(), processing_order bigint, processing_outcome text, processing_completed_at timestamptz, processing_owner text, processing_lease_until timestamptz);
+  CREATE TABLE public.messages(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid REFERENCES public.users(id), direction text NOT NULL, user_message text, timestamp timestamptz NOT NULL DEFAULT now(), audio_url text, transcript text, intent text, assistant_response text, session_id text NOT NULL, body text, message_kind text, provider text, provider_message_sid text, idempotency_key text, in_reply_to_id uuid REFERENCES public.messages(id), delivery_status text, metadata jsonb NOT NULL DEFAULT '{}'::jsonb, processing_order bigint, processing_owner text, processing_lease_until timestamptz, processing_completed_at timestamptz, processing_outcome text);
   CREATE UNIQUE INDEX messages_idempotency_key_uidx ON public.messages(idempotency_key) WHERE idempotency_key IS NOT NULL;
+  CREATE TABLE public.onboarding_sessions(session_id text, last_question_type text, last_question_at timestamptz, commercial_context_expires_at timestamptz, checkout_authorization_type text, checkout_authorized_at timestamptz, updated_at timestamptz);
+  CREATE TABLE public.logs(event text, severity text, error_message text, error_context jsonb);
   CREATE TABLE public.whatsapp_proactive_suppressions(whatsapp_identity text PRIMARY KEY, source_inbound_message_id uuid);
   CREATE FUNCTION public.suppress_whatsapp_proactive_followups(p_identity text,p_inbound uuid) RETURNS void LANGUAGE plpgsql AS $$ BEGIN INSERT INTO public.whatsapp_proactive_suppressions VALUES(p_identity,p_inbound) ON CONFLICT DO NOTHING; END $$;
   ${migration('20261024_v4_authority_and_durable_memory.sql')}
   ${migration('20261202_ticket_98b_context_aware_closure.sql')}
   ${migration('20261206_ticket_98h_mixed_media_proactive_eligibility.sql')}
+  ${migration('20261030_v4_outbound_reservation_reconciliation.sql')}
   ${migration('20261223_ticket_97b2b_commercial_episode.sql')}`);
 
   const first = '00000000-0000-4000-8000-000000000001';
@@ -129,4 +144,62 @@ test('commercial reservation persists candidate atomically and finalizes accepte
       IF EXISTS (SELECT 1 FROM public.messages WHERE in_reply_to_id='${replay}' AND metadata->>'commercial_offer_obligation'='true') OR (SELECT count(*) FROM public.messages WHERE session_id='synthetic-enabled' AND metadata->>'commercial_offer_obligation'='true')<>1 THEN RAISE EXCEPTION 'replay created offer'; END IF;
       IF EXISTS (SELECT 1 FROM public.messages WHERE id='${replay}' AND processing_completed_at IS NOT NULL) THEN RAISE EXCEPTION 'replay completed inbound'; END IF;
     END $$;`);
+
+  const concurrent = '00000000-0000-4000-8000-000000000401';
+  const concurrentSession = 'synthetic-concurrent';
+  const concurrentFinal = payload({ inbound_message_id: concurrent, session_id: concurrentSession, processing_owner: 'owner' });
+  run(`SET app.dietavity_commercial_episode_enabled='on';
+    INSERT INTO public.messages(id,session_id,direction,body,processing_order,processing_owner,processing_lease_until) VALUES('${concurrent}','${concurrentSession}','inbound','ayuda',1,'owner',now()+interval '1 hour');
+    SELECT count(*) FROM public.reserve_conversation_v4_reply_with_commercial_candidate(${payload(reservation(concurrent, concurrentSession))});
+    UPDATE public.messages SET delivery_status='accepted',provider_message_sid='SMaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' WHERE in_reply_to_id='${concurrent}';`);
+  // Hold the same session advisory lock used by the finalizer on connection A.
+  // Confirm it is held from another connection before starting B, ensuring B
+  // overlaps A and must wait for A's transaction to commit.
+  const connectionA = runAsync(`BEGIN; SET LOCAL app.dietavity_commercial_episode_enabled='on'; SELECT pg_advisory_xact_lock(hashtextextended('${concurrentSession}',17)); SELECT pg_sleep(3); SELECT state FROM public.finalize_commercial_free_episode(${concurrentFinal}); COMMIT;`);
+  let locked = false;
+  for (let attempt = 0; attempt < 25 && !locked; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+    locked = run(`SELECT NOT pg_try_advisory_xact_lock(hashtextextended('${concurrentSession}',17));`).trim() === 't';
+  }
+  assert.ok(locked, 'first connection must hold the session lock before starting its competitor');
+  const connectionB = runAsync(`SET app.dietavity_commercial_episode_enabled='on'; SELECT state FROM public.finalize_commercial_free_episode(${concurrentFinal});`);
+  const [resultA, resultB] = await Promise.all([connectionA, connectionB]);
+  assert.match(resultA, /consumed_offer_obligated/);
+  assert.match(resultB, /already_finalized/);
+  const concurrentCounts = run(`SELECT count(*) FROM public.conversation_commercial_access WHERE session_id='${concurrentSession}' AND free_episode_inbound_id='${concurrent}' AND free_consumed_at IS NOT NULL;
+    SELECT count(*) FROM public.messages WHERE in_reply_to_id='${concurrent}' AND metadata->>'commercial_offer_obligation'='true';
+    SELECT count(*) FROM public.messages WHERE id='${concurrent}' AND processing_outcome='completed' AND processing_completed_at IS NOT NULL;`).trim().split('\n');
+  assert.deepEqual(concurrentCounts, ['1', '1', '1'], 'concurrent finalization must persist exactly one of each outcome');
+
+  const staleClaim = session => CLAIM_NEXT_INBOUND_SQL.replace('$1::jsonb', payload({ session_id: session, processing_owner: 'recovery-owner' })).trim().replace(/;$/, '');
+  for (const [index, commercial] of [true, false].entries()) {
+    const id = `00000000-0000-4000-8000-${String(501 + index).padStart(12, '0')}`;
+    const session = commercial ? 'synthetic-stale-commercial' : 'synthetic-stale-ordinary';
+    const input = { ...reservation(id, session), commercial_candidate: commercial };
+    const claim = staleClaim(session);
+    const reconcile = payload({ inbound_message_id: id, session_id: session, processing_owner: 'recovery-owner' });
+    const recoveryOutput = run(`SET app.dietavity_commercial_episode_enabled='on';
+      INSERT INTO public.messages(id,session_id,direction,body,timestamp,processing_order,processing_owner,processing_lease_until) VALUES('${id}','${session}','inbound','ayuda',now()-interval '1 minute',1,'owner',now()+interval '1 hour');
+      SELECT count(*) FROM public.reserve_conversation_v4_reply_with_commercial_candidate(${payload(input)});
+      UPDATE public.messages SET delivery_status='accepted',provider_message_sid='SMaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',metadata=metadata||'{"provider_acceptance_evidence":"message_sid"}'::jsonb WHERE in_reply_to_id='${id}' AND direction='outbound';
+      UPDATE public.messages SET processing_lease_until=now()-interval '1 second' WHERE id='${id}';
+      ${claim}
+      \\gset stale_
+      SELECT 'stale_claim:' || :'stale_claim_state';
+      DO $$ BEGIN
+        ${commercial ? `IF EXISTS (SELECT 1 FROM public.messages WHERE id='${id}' AND processing_completed_at IS NOT NULL) THEN RAISE EXCEPTION 'commercial stale candidate bypassed reconciliation'; END IF;` : `IF NOT EXISTS (SELECT 1 FROM public.messages WHERE id='${id}' AND processing_completed_at IS NOT NULL AND processing_outcome='reconciliation') THEN RAISE EXCEPTION 'ordinary stale shortcut changed'; END IF;`}
+      END $$;
+      ${commercial ? `SELECT reconciliation_state FROM public.claim_v4_outbound_reconciliation(${reconcile});
+        DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM public.messages WHERE id='${id}' AND processing_owner='recovery-owner' AND processing_lease_until>now() AND processing_completed_at IS NULL) THEN RAISE EXCEPTION 'recovery ownership missing'; END IF; END $$;
+        SELECT state FROM public.finalize_commercial_free_episode(${reconcile});` : ''}
+      SELECT count(*) FROM public.messages WHERE in_reply_to_id='${id}' AND message_kind='sales_ai';
+      SELECT count(*) FROM public.conversation_commercial_access WHERE session_id='${session}' AND free_episode_inbound_id='${id}' AND free_consumed_at IS NOT NULL;
+      SELECT count(*) FROM public.messages WHERE in_reply_to_id='${id}' AND metadata->>'commercial_offer_obligation'='true';`);
+    if (commercial) {
+      assert.match(recoveryOutput, /(?:^|\n)stale_claim:reconciliation(?:\n|$)/);
+      assert.match(recoveryOutput, /(?:^|\n)accepted(?:\n|$)/);
+      assert.match(recoveryOutput, /(?:^|\n)consumed_offer_obligated(?:\n|$)/);
+    }
+    assert.deepEqual(recoveryOutput.trim().split('\n').slice(-3), commercial ? ['1', '1', '1'] : ['1', '0', '0'], `${session}: guidance and commercial side effects`);
+  }
 });
