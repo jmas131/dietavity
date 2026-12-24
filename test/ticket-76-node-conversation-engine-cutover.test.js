@@ -76,7 +76,7 @@ test('V4 builds a technical request from claimed input, canonical history, durab
   });
   assert.deepEqual(JSON.parse(JSON.stringify(built)), {
     request_id: UUID, session_id: 'synthetic-session', claimed_inbound_message_id: UUID,
-    processing_order: 3, current_message: 'Tengo pollo\ny calabacitas', canonical_history: history, durable_memory, media_context: null, commercial_episode,
+    processing_order: 3, current_message: 'Tengo pollo\ny calabacitas', canonical_history: history, durable_memory, media_context: null, commercial_episode, original_episode_context: null,
   });
   assert.throws(() => runCode('Build V4 Conversation Engine Request', commercial_episode, target => target === 'Claim Next Session Inbound' ? claimed : { canonical_history: history, durable_memory: { ...durable_memory, inventory: ['pollo'] } }), /CONVERSATION_V4_REQUEST_INVALID/);
 });

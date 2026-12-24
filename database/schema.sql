@@ -9558,6 +9558,44 @@ ALTER TABLE public.commercial_entitlements ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.commercial_entitlements FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.conversation_commercial_access, public.commercial_entitlements FROM PUBLIC, anon, authenticated, service_role;
 CREATE FUNCTION public.commercial_episode_feature_enabled() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$ SELECT COALESCE(current_setting('app.dietavity_commercial_episode_enabled', true), 'off') = 'on'; $$;
+CREATE FUNCTION public.read_original_free_episode_context(target_session_id text)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+DECLARE anchor public.messages%ROWTYPE; group_count integer; expected_count integer; group_valid boolean; request_text text; reply_count integer; reply_valid boolean; guidance text; reply_key text;
+BEGIN
+  SELECT m.* INTO anchor FROM public.conversation_commercial_access a JOIN public.messages m ON m.id=a.free_episode_inbound_id AND m.session_id=a.session_id AND m.direction='inbound'
+  WHERE a.session_id=target_session_id AND a.free_consumed_at IS NOT NULL;
+  IF NOT FOUND OR anchor.processing_outcome IS DISTINCT FROM 'completed' OR anchor.processing_completed_at IS NULL OR anchor.provider_message_sid !~ '^(SM|MM)[0-9a-fA-F]{32}$' THEN RETURN NULL; END IF;
+  expected_count:=CASE WHEN jsonb_typeof(anchor.metadata->'turn_member_count')='number' AND anchor.metadata->>'turn_member_count' ~ '^[1-9][0-9]?$' THEN (anchor.metadata->>'turn_member_count')::integer END;
+  IF expected_count IS NULL OR expected_count>16 OR anchor.metadata->>'turn_position' IS DISTINCT FROM '1' THEN RETURN NULL; END IF;
+  SELECT count(*), bool_and(COALESCE(m.processing_outcome='completed' AND m.processing_completed_at IS NOT NULL AND m.metadata->'turn_member_count'=to_jsonb(expected_count) AND jsonb_typeof(m.metadata->'turn_position')='number' AND m.metadata->>'turn_position' ~ '^[1-9][0-9]?$',false))
+      AND count(DISTINCT m.metadata->>'turn_position')=expected_count
+      AND count(DISTINCT m.processing_order)=expected_count AND min(m.processing_order)=anchor.processing_order
+      AND bool_and(COALESCE((NOT (m.metadata ? 'attachments') OR m.metadata->'attachments'='[]'::jsonb) OR (m.metadata->'media_enrichment'->>'status'='complete' AND m.metadata->'media_enrichment'->>'kind' IN ('image','audio') AND NULLIF(btrim(m.metadata->'media_enrichment'->>'text'),'') IS NOT NULL),false))
+      AND min(CASE WHEN m.metadata->>'turn_position' ~ '^[1-9][0-9]?$' THEN (m.metadata->>'turn_position')::integer END)=1
+      AND max(CASE WHEN m.metadata->>'turn_position' ~ '^[1-9][0-9]?$' THEN (m.metadata->>'turn_position')::integer END)=expected_count,
+    string_agg(concat_ws(E'\n',NULLIF(btrim(m.body),''),CASE WHEN m.metadata->'media_enrichment'->>'status'='complete' AND m.metadata->'media_enrichment'->>'kind' IN ('image','audio') THEN NULLIF(btrim(m.metadata->'media_enrichment'->>'text'),'') END),E'\n' ORDER BY m.processing_order,m.id)
+    INTO group_count,group_valid,request_text
+  FROM public.messages m WHERE m.session_id=anchor.session_id AND m.direction='inbound' AND COALESCE(NULLIF(m.metadata->>'turn_anchor_id',''),m.id::text)=anchor.id::text;
+  IF group_count<>expected_count OR group_valid IS NOT TRUE OR NULLIF(btrim(request_text),'') IS NULL OR char_length(request_text)>6000 THEN RETURN NULL; END IF;
+  reply_key:='reply:'||anchor.provider_message_sid||':v4';
+  SELECT count(*), bool_and(COALESCE(m.session_id=anchor.session_id AND m.delivery_status IN ('accepted','sent','delivered') AND (m.provider_message_sid ~ '^(SM|MM)[0-9a-fA-F]{32}$' OR m.metadata->>'provider_acceptance_evidence'='message_sid') AND m.metadata->>'logical_reply_key'=reply_key AND jsonb_typeof(m.metadata->'part_index')='number' AND jsonb_typeof(m.metadata->'part_count')='number' AND m.metadata->>'part_index' ~ '^[1-8]$' AND m.metadata->>'part_count' ~ '^[1-8]$' AND m.idempotency_key=CASE WHEN m.metadata->>'part_index'='1' THEN reply_key ELSE reply_key||':part:'||lpad(m.metadata->>'part_index',3,'0') END AND NULLIF(btrim(m.body),'') IS NOT NULL AND NULLIF(btrim(m.assistant_response),'') IS NOT NULL,false))
+      AND count(DISTINCT m.metadata->>'part_count')=1 AND count(DISTINCT m.metadata->>'part_index')=count(*)
+      AND min(CASE WHEN m.metadata->>'part_index' ~ '^[1-8]$' THEN (m.metadata->>'part_index')::integer END)=1
+      AND max(CASE WHEN m.metadata->>'part_index' ~ '^[1-8]$' THEN (m.metadata->>'part_index')::integer END)=count(*)
+      AND min(CASE WHEN m.metadata->>'part_count' ~ '^[1-8]$' THEN (m.metadata->>'part_count')::integer END)=count(*)
+      AND count(DISTINCT m.assistant_response)=1,
+    min(m.assistant_response) INTO reply_count,reply_valid,guidance
+  FROM public.messages m WHERE m.in_reply_to_id=anchor.id AND m.direction='outbound' AND m.message_kind='sales_ai' AND m.metadata->>'logical_reply_key'=reply_key;
+  IF reply_count=0 OR reply_valid IS NOT TRUE OR guidance IS NULL OR char_length(guidance)>4000 THEN RETURN NULL; END IF;
+  -- Contact details are not needed to classify a food-decision relationship.
+  request_text:=regexp_replace(regexp_replace(request_text,'[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}','[email removed]','gi'),'\+?[0-9][0-9 ()-]{7,}[0-9]','[phone removed]','g');
+  guidance:=regexp_replace(regexp_replace(guidance,'[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}','[email removed]','gi'),'\+?[0-9][0-9 ()-]{7,}[0-9]','[phone removed]','g');
+  IF char_length(request_text)>6000 OR char_length(guidance)>4000 THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object('episode_inbound_id',anchor.id,'inbound_text',request_text,'guidance_text',guidance);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.read_original_free_episode_context(text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.read_original_free_episode_context(text) TO service_role;
 CREATE FUNCTION public.read_conversation_commercial_episode(target_session_id text, target_user_id uuid DEFAULT NULL)
 RETURNS TABLE(feature_enabled boolean, free_consumed boolean, free_episode_inbound_id uuid, grandfathered_trial_active boolean, paid_active boolean)
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public AS $$

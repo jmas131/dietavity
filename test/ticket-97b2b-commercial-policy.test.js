@@ -16,7 +16,7 @@ test('Ticket 97B.2B keeps commercial enforcement default-off', () => {
 
 test('Ticket 97B.2B permits exactly the first meaningful episode and its original refinements', () => {
   assert.equal(decide({ enabled: true, access: {}, semantics: semantic() }).action, 'free_episode');
-  assert.equal(decide({ enabled: true, access: { free_consumed: true, free_episode_inbound_id: 'episode' }, semantics: semantic({ interaction: 'same_episode_refinement', food_guidance: 'substantive', episode_relation: 'original_episode' }) }).action, 'allow_food');
+  assert.equal(decide({ enabled: true, access: { free_consumed: true, free_episode_inbound_id: 'episode' }, originalEpisodeContext: { episode_inbound_id: 'episode', inbound_text: 'Menú del restaurante', guidance_text: 'Elige pollo.' }, semantics: semantic({ interaction: 'same_episode_refinement', food_guidance: 'substantive', episode_relation: 'original_episode' }) }).action, 'allow_food');
   assert.equal(decide({ enabled: true, access: { free_consumed: true }, semantics: semantic() }).action, 'paywall');
 });
 

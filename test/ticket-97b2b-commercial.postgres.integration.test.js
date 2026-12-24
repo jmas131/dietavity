@@ -103,6 +103,38 @@ test('commercial reservation persists candidate atomically and finalizes accepte
   assert.equal(counts[1], '1', 'one offer obligation');
   assert.equal(counts[2], '1', 'one completed inbound');
 
+  const original = '00000000-0000-4000-8000-000000001201';
+  const originalMember = '00000000-0000-4000-8000-000000001202';
+  const originalSession = 'synthetic-original-episode';
+  const originalSid = 'SMabcdefabcdefabcdefabcdefabcdefab';
+  const originalReservation = { ...reservation(original, originalSession), base_idempotency_key: `reply:${originalSid}:v4`, logical_body: 'Elige pollo con verduras.', parts: ['Elige pollo con verduras.'] };
+  run(`SET app.dietavity_commercial_episode_enabled='on';
+    INSERT INTO public.messages(id,session_id,direction,body,provider,provider_message_sid,processing_order,processing_owner,processing_lease_until,metadata) VALUES
+      ('${original}','${originalSession}','inbound','Estoy en un restaurante.','twilio','${originalSid}',1,'owner',now()+interval '1 hour',jsonb_build_object('turn_anchor_id','${original}','turn_position',1,'turn_member_count',2)),
+      ('${originalMember}','${originalSession}','inbound','Mi correo es ejemplo@example.invalid','twilio','SMabcdefabcdefabcdefabcdefabcdefac',2,'owner',now()+interval '1 hour',jsonb_build_object('turn_anchor_id','${original}','turn_position',2,'turn_member_count',2,'attachments',jsonb_build_array(jsonb_build_object('content_type','image/jpeg')),'media_enrichment',jsonb_build_object('status','complete','kind','image','text','Menú con pollo y pescado.')));
+    SELECT count(*) FROM public.reserve_conversation_v4_reply_with_commercial_candidate(${payload(originalReservation)});
+    UPDATE public.messages SET delivery_status='accepted',provider_message_sid='SMaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',metadata=metadata||'{"provider_acceptance_evidence":"message_sid"}'::jsonb WHERE in_reply_to_id='${original}' AND direction='outbound';
+    SELECT state FROM public.finalize_commercial_free_episode(${payload({ inbound_message_id: original, session_id: originalSession, processing_owner: 'owner' })});
+    INSERT INTO public.messages(session_id,direction,body,processing_order,processing_outcome,processing_completed_at) SELECT '${originalSession}','inbound','Interacción posterior '||i,i+2,'completed',now() FROM generate_series(1,35) AS i;
+    DO $$ DECLARE ctx jsonb; BEGIN
+      ctx:=public.read_original_free_episode_context('${originalSession}');
+      IF ctx IS NULL OR ctx->>'episode_inbound_id'<>'${original}' OR ctx->>'inbound_text' NOT LIKE '%restaurante%' OR ctx->>'inbound_text' NOT LIKE '%Menú con pollo y pescado%' OR ctx->>'inbound_text' LIKE '%ejemplo@example.invalid%' OR ctx->>'guidance_text'<>'Elige pollo con verduras.' OR ctx::text LIKE '%499 MXN%' OR ctx::text LIKE '%Interacción posterior%' THEN RAISE EXCEPTION 'original episode projection incorrect: %',ctx; END IF;
+      UPDATE public.messages SET delivery_status='unknown' WHERE in_reply_to_id='${original}' AND message_kind='sales_ai';
+      IF public.read_original_free_episode_context('${originalSession}') IS NOT NULL THEN RAISE EXCEPTION 'ambiguous guidance accepted'; END IF;
+      UPDATE public.messages SET delivery_status='accepted',provider_message_sid=NULL,metadata=metadata-'provider_acceptance_evidence' WHERE in_reply_to_id='${original}' AND message_kind='sales_ai';
+      IF public.read_original_free_episode_context('${originalSession}') IS NOT NULL THEN RAISE EXCEPTION 'missing acceptance evidence accepted'; END IF;
+      UPDATE public.messages SET provider_message_sid='SMaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',metadata=metadata||jsonb_build_object('provider_acceptance_evidence','message_sid','part_count',2) WHERE in_reply_to_id='${original}' AND message_kind='sales_ai';
+      IF public.read_original_free_episode_context('${originalSession}') IS NOT NULL THEN RAISE EXCEPTION 'incomplete multipart evidence accepted'; END IF;
+      UPDATE public.messages SET metadata=jsonb_set(metadata,'{part_count}','1') WHERE in_reply_to_id='${original}' AND message_kind='sales_ai';
+      UPDATE public.messages SET metadata=jsonb_set(metadata,'{media_enrichment,status}','"reserved"') WHERE id='${originalMember}';
+      IF public.read_original_free_episode_context('${originalSession}') IS NOT NULL THEN RAISE EXCEPTION 'incomplete media evidence accepted'; END IF;
+      UPDATE public.messages SET metadata=jsonb_set(metadata,'{media_enrichment,status}','"complete"') WHERE id='${originalMember}';
+      UPDATE public.messages SET processing_completed_at=NULL WHERE id='${originalMember}';
+      IF public.read_original_free_episode_context('${originalSession}') IS NOT NULL THEN RAISE EXCEPTION 'incomplete group accepted'; END IF;
+      UPDATE public.messages SET processing_completed_at=now(),body=repeat('x',6001) WHERE id='${originalMember}';
+      IF public.read_original_free_episode_context('${originalSession}') IS NOT NULL THEN RAISE EXCEPTION 'oversized context accepted'; END IF;
+    END $$;`);
+
   const reservationChanges = [
     { name: 'paid entitlement expires', before: 'paid', after: 'expire', fallback: true },
     { name: 'paid entitlement activates', after: 'paid', fallback: true },

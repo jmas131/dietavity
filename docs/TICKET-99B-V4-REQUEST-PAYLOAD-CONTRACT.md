@@ -29,6 +29,13 @@ leaving **375,523 bytes** below one MiB (1,048,576 bytes). Both bounds fit the
 selected limit; this ticket deliberately preserves the existing contract's
 surrogate semantics rather than changing conversational input behavior.
 
+The pending Ticket 97B.2B request adds the commercial snapshot and bounded
+original-episode evidence. Its conservative tested maximum is 734,291 bytes
+(368,051 bytes for well-formed Unicode), leaving 314,285 bytes below 1 MiB.
+These are proposed-branch bounds and do not change the production verification
+above. The API must accept the extended closed request contract before a Sales
+Engine workflow that sends the new field is deployed.
+
 ## Transport boundary
 
 `lib/conversation-engine-v4/transport.js` skips the global JSON parser only

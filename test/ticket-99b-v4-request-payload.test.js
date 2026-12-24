@@ -32,12 +32,15 @@ function validRequest(overrides = {}) {
 
 function maximumValidRequest(maximalText = '\u0800') {
   return validRequest({
+    request_id: maximalText.repeat(160),
     session_id: maximalText.repeat(320),
     processing_order: Number.MAX_SAFE_INTEGER,
     current_message: maximalText.repeat(6000),
     canonical_history: Array.from({ length: 30 }, () => ({ role: 'assistant', text: maximalText.repeat(3000) })),
     durable_memory: Object.fromEntries(['allergies', 'dietary_restrictions', 'preferences'].map(key => [key, Array.from({ length: 30 }, () => maximalText.repeat(160))])),
     media_context: { kind: 'image', text: maximalText.repeat(1200) },
+    commercial_episode: { feature_enabled: false, free_consumed: true, free_episode_inbound_id: UUID, grandfathered_trial_active: false, paid_active: false },
+    original_episode_context: { episode_inbound_id: UUID, inbound_text: maximalText.repeat(6000), guidance_text: maximalText.repeat(4000) },
   });
 }
 
@@ -89,15 +92,15 @@ async function request(app, route, payload, options = {}) {
 
 test('Ticket 99B sizes well-formed and escaped-surrogate compact V4 payloads below one MiB', () => {
   const wellFormedBytes = Buffer.byteLength(JSON.stringify(maximumValidRequest()), 'utf8');
-  assert.equal(wellFormedBytes, 337293);
-  assert.equal(MIB - wellFormedBytes, 711283);
+  assert.equal(wellFormedBytes, 368051);
+  assert.equal(MIB - wellFormedBytes, 680525);
 
   const unpairedSurrogate = '\ud800';
   assert.equal(buildRequest(validRequest({ current_message: unpairedSurrogate })).current_message, unpairedSurrogate);
   assert.equal(Buffer.byteLength(JSON.stringify(unpairedSurrogate), 'utf8'), 8); // quotes plus six-byte \ud800 escape
   const conservativeBytes = Buffer.byteLength(JSON.stringify(maximumValidRequest(unpairedSurrogate)), 'utf8');
-  assert.equal(conservativeBytes, 673053);
-  assert.equal(MIB - conservativeBytes, 375523);
+  assert.equal(conservativeBytes, 734291);
+  assert.equal(MIB - conservativeBytes, 314285);
   assert.ok(conservativeBytes < MIB);
 });
 
