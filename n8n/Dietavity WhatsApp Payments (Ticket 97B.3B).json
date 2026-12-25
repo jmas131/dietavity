@@ -1,0 +1,589 @@
+{
+  "name": "Dietavity WhatsApp Payments (Ticket 97B.3B)",
+  "nodes": [
+    {
+      "name": "Stripe Sandbox Wake",
+      "id": "wa90-stripe-sandbox-wake",
+      "type": "n8n-nodes-base.stripeTrigger",
+      "typeVersion": 1,
+      "parameters": {
+        "events": [
+          "checkout.session.completed",
+          "checkout.session.async_payment_succeeded",
+          "checkout.session.async_payment_failed"
+        ],
+        "apiVersion": "2026-07-29.dahlia"
+      },
+      "position": [
+        0,
+        -300
+      ],
+      "credentials": {
+        "stripeApi": {
+          "name": "Stripe Account Sandbox"
+        }
+      },
+      "webhookId": "60752b3a-09ab-4793-9184-8aa9233bec65"
+    },
+    {
+      "name": "Wake Matching Session",
+      "id": "wa90-wake-matching-session",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT public.wake_wa_checkout($1::text);",
+        "options": {
+          "queryReplacement": "={{ [ $json.data?.object?.id || null ] }}"
+        }
+      },
+      "position": [
+        240,
+        -300
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Postgres Payments Sandbox"
+        }
+      }
+    },
+    {
+      "name": "Reconcile Payments",
+      "id": "wa90-reconcile-payments",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Claim Attempt",
+      "id": "wa90-claim-attempt",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM public.claim_wa_checkout();",
+        "options": {}
+      },
+      "position": [
+        240,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Postgres Payments Sandbox"
+        }
+      }
+    },
+    {
+      "name": "Needs Session",
+      "id": "wa90-needs-session",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.operation === 'create' }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": true
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "name": "Create Checkout",
+      "id": "wa90-create-checkout",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "parameters": {
+        "url": "https://api.stripe.com/v1/checkout/sessions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "stripeApi",
+        "options": {
+          "timeout": 20000
+        },
+        "method": "POST",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "=wa90:create:{{ $json.attempt }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "mode",
+              "value": "payment"
+            },
+            {
+              "name": "success_url",
+              "value": "={{ $json.destination }}"
+            },
+            {
+              "name": "client_reference_id",
+              "value": "=wa90:{{ $json.attempt }}"
+            },
+            {
+              "name": "payment_method_types[0]",
+              "value": "card"
+            },
+            {
+              "name": "payment_method_types[1]",
+              "value": "oxxo"
+            },
+            {
+              "name": "line_items[0][price]",
+              "value": "={{ $json.price }}"
+            },
+            {
+              "name": "line_items[0][quantity]",
+              "value": "1"
+            },
+            {
+              "name": "metadata[purchase_type]",
+              "value": "wa90"
+            },
+            {
+              "name": "metadata[wa_attempt]",
+              "value": "={{ $json.attempt }}"
+            },
+            {
+              "name": "payment_intent_data[metadata][wa_attempt]",
+              "value": "={{ $json.attempt }}"
+            },
+            {
+              "name": "payment_intent_data[metadata][purchase_type]",
+              "value": "wa90"
+            }
+          ]
+        }
+      },
+      "position": [
+        720,
+        -100
+      ],
+      "credentials": {
+        "stripeApi": {
+          "name": "Stripe Account Sandbox"
+        }
+      },
+      "retryOnFail": false
+    },
+    {
+      "name": "Read Checkout",
+      "id": "wa90-read-checkout",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "parameters": {
+        "url": "=https://api.stripe.com/v1/checkout/sessions/{{ encodeURIComponent($json.checkout) }}?expand[]=line_items&expand[]=payment_intent.latest_charge.refunds",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "stripeApi",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "position": [
+        720,
+        130
+      ],
+      "credentials": {
+        "stripeApi": {
+          "name": "Stripe Account Sandbox"
+        }
+      },
+      "retryOnFail": false
+    },
+    {
+      "name": "Needs Success Time",
+      "id": "wa90-needs-success-time",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.payment_status === 'paid' && $json.payment_intent?.latest_charge?.amount_refunded === 0 }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": true
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        960,
+        130
+      ]
+    },
+    {
+      "name": "Read Success Events",
+      "id": "wa90-read-success-events",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "parameters": {
+        "url": "=https://api.stripe.com/v1/events?type=payment_intent.succeeded&limit=100&created[gte]={{ $('Claim Attempt').item.json.since }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "stripeApi",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "position": [
+        1200,
+        40
+      ],
+      "credentials": {
+        "stripeApi": {
+          "name": "Stripe Account Sandbox"
+        }
+      },
+      "retryOnFail": false
+    },
+    {
+      "name": "Project Session",
+      "id": "wa90-project-session",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const project = function project(session, events, job) {\n  const pi = session.payment_intent || {};\n  const charge = pi.latest_charge || {};\n  const lines = session.line_items;\n  const item = lines?.data?.[0];\n  const success = events?.data?.find(event => event.type === 'payment_intent.succeeded'\n    && event.data?.object?.id === pi.id && event.data.object.status === 'succeeded');\n  const refund = charge.refunds?.data?.find(r => r.status === 'succeeded' && r.charge === charge.id);\n  return {\n    attempt_id: job.attempt, token: job.token,\n    id: session.id, reference: session.client_reference_id, livemode: session.livemode,\n    mode: session.mode, status: session.status, payment_status: session.payment_status,\n    amount: session.amount_total, currency: session.currency, attempt: session.metadata?.wa_attempt,\n    product: session.metadata?.purchase_type, url: job.operation === 'create' ? session.url : undefined,\n    price: item?.price?.id, stripe_product: item?.price?.product, quantity: item?.quantity,\n    single_item: lines?.has_more === false && lines.data?.length === 1 && item?.amount_total === 49900\n      && item?.currency === 'mxn' && item?.price?.type === 'one_time' && item.price.unit_amount === 49900,\n    intent: pi.id, intent_attempt: pi.metadata?.wa_attempt, intent_status: pi.status,\n    received: pi.amount_received, intent_currency: pi.currency, intent_live: pi.livemode,\n    charge: charge.id, charge_intent: charge.payment_intent, charge_live: charge.livemode,\n    charge_status: charge.status, captured: charge.amount_captured, charge_currency: charge.currency,\n    disputed: charge.disputed, amount_refunded: charge.amount_refunded, method: charge.payment_method_details?.type,\n    event: success?.id, event_intent: success?.data.object.id, event_live: success?.livemode, succeeded: success?.created,\n    refund: refund?.id, refund_status: refund?.status, refund_charge: refund?.charge,\n    refund_currency: refund?.currency, refund_amount: refund?.amount, refund_live: refund?.livemode,\n  };\n};\nconst job = $('Claim Attempt').item.json;\nreturn [{json: project($input.first().json, null, job)}];"
+      },
+      "position": [
+        1450,
+        -100
+      ]
+    },
+    {
+      "name": "Project Payment",
+      "id": "wa90-project-payment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const project = function project(session, events, job) {\n  const pi = session.payment_intent || {};\n  const charge = pi.latest_charge || {};\n  const lines = session.line_items;\n  const item = lines?.data?.[0];\n  const success = events?.data?.find(event => event.type === 'payment_intent.succeeded'\n    && event.data?.object?.id === pi.id && event.data.object.status === 'succeeded');\n  const refund = charge.refunds?.data?.find(r => r.status === 'succeeded' && r.charge === charge.id);\n  return {\n    attempt_id: job.attempt, token: job.token,\n    id: session.id, reference: session.client_reference_id, livemode: session.livemode,\n    mode: session.mode, status: session.status, payment_status: session.payment_status,\n    amount: session.amount_total, currency: session.currency, attempt: session.metadata?.wa_attempt,\n    product: session.metadata?.purchase_type, url: job.operation === 'create' ? session.url : undefined,\n    price: item?.price?.id, stripe_product: item?.price?.product, quantity: item?.quantity,\n    single_item: lines?.has_more === false && lines.data?.length === 1 && item?.amount_total === 49900\n      && item?.currency === 'mxn' && item?.price?.type === 'one_time' && item.price.unit_amount === 49900,\n    intent: pi.id, intent_attempt: pi.metadata?.wa_attempt, intent_status: pi.status,\n    received: pi.amount_received, intent_currency: pi.currency, intent_live: pi.livemode,\n    charge: charge.id, charge_intent: charge.payment_intent, charge_live: charge.livemode,\n    charge_status: charge.status, captured: charge.amount_captured, charge_currency: charge.currency,\n    disputed: charge.disputed, amount_refunded: charge.amount_refunded, method: charge.payment_method_details?.type,\n    event: success?.id, event_intent: success?.data.object.id, event_live: success?.livemode, succeeded: success?.created,\n    refund: refund?.id, refund_status: refund?.status, refund_charge: refund?.charge,\n    refund_currency: refund?.currency, refund_amount: refund?.amount, refund_live: refund?.livemode,\n  };\n};\nconst job = $('Claim Attempt').item.json;\nreturn [{json: project($('Read Checkout').item.json, $input.first().json, job)}];"
+      },
+      "position": [
+        1450,
+        120
+      ]
+    },
+    {
+      "name": "Commit Stripe Evidence",
+      "id": "wa90-commit-stripe-evidence",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT public.record_wa_checkout(($1::jsonb->>'attempt_id')::uuid, ($1::jsonb->>'token')::uuid, $1::jsonb) AS result;",
+        "options": {
+          "queryReplacement": "={{ [ JSON.stringify($json) ] }}"
+        }
+      },
+      "position": [
+        1680,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Postgres Payments Sandbox"
+        }
+      }
+    },
+    {
+      "name": "Recover Notices",
+      "id": "wa90-recover-notices",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "position": [
+        0,
+        440
+      ]
+    },
+    {
+      "name": "Claim Notice",
+      "id": "wa90-claim-notice",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM public.claim_wa_notice();",
+        "options": {}
+      },
+      "position": [
+        240,
+        440
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Postgres Payments Sandbox"
+        }
+      }
+    },
+    {
+      "name": "Send Notice",
+      "id": "wa90-send-notice",
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "parameters": {
+        "from": "={{ $env.WA_TEST_TWILIO_FROM }}",
+        "to": "={{ $json.session_id }}",
+        "toWhatsapp": true,
+        "message": "={{ $json.body }}",
+        "options": {}
+      },
+      "position": [
+        480,
+        440
+      ],
+      "credentials": {
+        "twilioApi": {
+          "name": "Twilio WhatsApp Sandbox"
+        }
+      },
+      "retryOnFail": false
+    },
+    {
+      "name": "Record Notice",
+      "id": "wa90-record-notice",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT public.finish_wa_notice($1::uuid,$2::text);",
+        "options": {
+          "queryReplacement": "={{ [ $('Claim Notice').item.json.outbound, $json.sid || null ] }}"
+        }
+      },
+      "position": [
+        720,
+        440
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Postgres Payments Sandbox"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Stripe Sandbox Wake": {
+      "main": [
+        [
+          {
+            "node": "Wake Matching Session",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reconcile Payments": {
+      "main": [
+        [
+          {
+            "node": "Claim Attempt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Attempt": {
+      "main": [
+        [
+          {
+            "node": "Needs Session",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Session": {
+      "main": [
+        [
+          {
+            "node": "Create Checkout",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read Checkout",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Checkout": {
+      "main": [
+        [
+          {
+            "node": "Needs Success Time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Success Time": {
+      "main": [
+        [
+          {
+            "node": "Read Success Events",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Project Session",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Success Events": {
+      "main": [
+        [
+          {
+            "node": "Project Payment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Checkout": {
+      "main": [
+        [
+          {
+            "node": "Project Session",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Project Session": {
+      "main": [
+        [
+          {
+            "node": "Commit Stripe Evidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Project Payment": {
+      "main": [
+        [
+          {
+            "node": "Commit Stripe Evidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recover Notices": {
+      "main": [
+        [
+          {
+            "node": "Claim Notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Notice": {
+      "main": [
+        [
+          {
+            "node": "Send Notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Notice": {
+      "main": [
+        [
+          {
+            "node": "Record Notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "sa10JQEAbxNYvCGG",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveExecutionProgress": false,
+    "saveManualExecutions": false
+  }
+}
