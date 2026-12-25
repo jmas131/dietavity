@@ -424,6 +424,15 @@ test('claimed UPDATE outer WHERE references only aliases available in its FROM c
   assert.equal(nodes.get('Claim Next Session Inbound').parameters.query, ordering.CLAIM_NEXT_INBOUND_SQL);
 });
 
+test('stale accepted commercial candidates bypass only the generic terminal reconciliation shortcut', () => {
+  const claimSql = ordering.CLAIM_NEXT_INBOUND_SQL;
+  assert.equal(nodes.get('Claim Next Session Inbound').parameters.query, claimSql, 'canonical workflow stays SQL-identical');
+  assert.match(claimSql, /stale_with_resolved_outbound AS/);
+  assert.match(claimSql, /message\.metadata->'commercial_candidate' IS DISTINCT FROM\s+'\{"version":"97b2b-v1","kind":"first_free_food_episode"\}'::jsonb/);
+  assert.match(claimSql, /all_accepted IS NOT TRUE/);
+  assert.match(claimSql, /processing_outcome = 'reconciliation'/);
+});
+
 test('different sessions do not share a lock or execution tail', async () => {
   const runner = new PerSessionRunner();
   const visible = [];
@@ -573,7 +582,8 @@ test('canonical outbound linkage follows the claimed inbound, not trigger comple
 test('published V4 cutover routes acquired turns through the claim boundary', () => {
   assert.deepEqual(outputs('Route Session Claim State', 0), ['Route Media Enrichment']);
   assert.deepEqual(outputs('Route Media Enrichment', 1), ['Get V4 Conversation Context']);
-  assert.deepEqual(outputs('Get V4 Conversation Context'), ['Build V4 Conversation Engine Request']);
+  assert.deepEqual(outputs('Get V4 Conversation Context'), ['Read V4 Commercial Episode Access']);
+  assert.deepEqual(outputs('Read V4 Commercial Episode Access'), ['Build V4 Conversation Engine Request']);
   assert.deepEqual(outputs('Build V4 Conversation Engine Request'), ['Call V4 Conversation Engine']);
 });
 

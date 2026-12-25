@@ -38,7 +38,8 @@ function modelV4PartDelivery(parts) {
   assert.equal(loop.typeVersion, 3);
   // SplitInBatches v3 labels its outputs [done, loop]. The delivery path must
   // therefore originate at output 1 and completion at output 0.
-  assert.deepEqual(outputs(loop.name, 0), ['Mark Session Inbound Complete']);
+  assert.deepEqual(outputs(loop.name, 0), ['Read Persisted Commercial Candidate']);
+  assert.deepEqual(outputs('Route Persisted Commercial Completion', 1), ['Mark Session Inbound Complete']);
   assert.deepEqual(outputs(loop.name, 1), ['Respond to V4 Chat']);
   assert.deepEqual(outputs('Respond to V4 Chat'), ['Update V4 Reply Delivery']);
   assert.deepEqual(outputs('Update V4 Reply Delivery'), ['Assert V4 Reply Accepted']);
@@ -63,19 +64,21 @@ test('V4 receives acquired textual claims after the durable media boundary', () 
   assert.deepEqual(outputs('Route Session Claim State', 2), ['End — Turn Already Owned']);
 });
 
-test('V4 builds a technical request from only claimed logical input, canonical history, and durable memory', () => {
+test('V4 builds a technical request from claimed input, canonical history, durable memory, and authoritative commercial access', () => {
   const history = [{ role: 'customer', text: 'Tengo pollo.' }, { role: 'assistant', text: '¿Qué más tienes?' }];
   const durable_memory = { allergies: ['cacahuate'], dietary_restrictions: ['cerdo'], preferences: ['le gusta el picante'] };
   const claimed = { id: UUID, session_id: 'synthetic-session', processing_order: 3, combined_body: 'Tengo pollo\ny calabacitas', body: 'Tengo pollo' };
-  const built = runCode('Build V4 Conversation Engine Request', { canonical_history: history, durable_memory }, target => {
-    assert.equal(target, 'Claim Next Session Inbound');
-    return claimed;
+  const commercial_episode = { feature_enabled: false, free_consumed: false, free_episode_inbound_id: null, grandfathered_trial_active: false, paid_active: false };
+  const built = runCode('Build V4 Conversation Engine Request', commercial_episode, target => {
+    if (target === 'Claim Next Session Inbound') return claimed;
+    assert.equal(target, 'Get V4 Conversation Context');
+    return { canonical_history: history, durable_memory };
   });
   assert.deepEqual(JSON.parse(JSON.stringify(built)), {
     request_id: UUID, session_id: 'synthetic-session', claimed_inbound_message_id: UUID,
-    processing_order: 3, current_message: 'Tengo pollo\ny calabacitas', canonical_history: history, durable_memory, media_context: null,
+    processing_order: 3, current_message: 'Tengo pollo\ny calabacitas', canonical_history: history, durable_memory, media_context: null, commercial_episode, original_episode_context: null,
   });
-  assert.throws(() => runCode('Build V4 Conversation Engine Request', { canonical_history: history, durable_memory: { ...durable_memory, inventory: ['pollo'] } }, () => claimed), /CONVERSATION_V4_REQUEST_INVALID/);
+  assert.throws(() => runCode('Build V4 Conversation Engine Request', commercial_episode, target => target === 'Claim Next Session Inbound' ? claimed : { canonical_history: history, durable_memory: { ...durable_memory, inventory: ['pollo'] } }), /CONVERSATION_V4_REQUEST_INVALID/);
 });
 
 test('V4 canonical context query projects ledger-only chronological history and active durable memory', () => {
@@ -110,7 +113,8 @@ test('V4 uses the authenticated V4 route, structural validation, and atomic rese
   assert.deepEqual(outputs('Prepare V4 WhatsApp Message Parts'), ['Reserve V4 Reply With Memory']);
   assert.deepEqual(outputs('Reserve V4 Reply With Memory'), ['Initialize V4 WhatsApp Parts Loop']);
   assert.deepEqual(outputs('Initialize V4 WhatsApp Parts Loop'), ['Loop V4 WhatsApp Parts']);
-  assert.match(node('Reserve V4 Reply With Memory').parameters.query, /reserve_conversation_v4_reply_with_proactive_eligibility/);
+  assert.match(node('Reserve V4 Reply With Memory').parameters.query, /reserve_conversation_v4_reply_with_commercial_candidate/);
+  assert.match(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'database/migrations/20261223_ticket_97b2b_commercial_episode.sql'), 'utf8'), /PERFORM public\.reserve_conversation_v4_reply_with_proactive_eligibility\(reservation_payload\)/);
   const reservationReplacement = node('Reserve V4 Reply With Memory').parameters.options.queryReplacement;
   assert.match(reservationReplacement, /^=\{\{ JSON\.stringify\(\{/);
   assert.match(reservationReplacement, /user_id: \$\('Claim Next Session Inbound'\)\.item\.json\.user_id \} : \{\}/);
@@ -119,7 +123,7 @@ test('V4 uses the authenticated V4 route, structural validation, and atomic rese
     assert.equal(typeof v4Postgres.parameters.options?.queryReplacement, 'string', v4Postgres.name);
     assertN8nExpressionSyntax(v4Postgres.parameters.options.queryReplacement, v4Postgres.name);
   }
-  assert.deepEqual(outputs('Loop V4 WhatsApp Parts', 0), ['Mark Session Inbound Complete']);
+  assert.deepEqual(outputs('Loop V4 WhatsApp Parts', 0), ['Read Persisted Commercial Candidate']);
   assert.deepEqual(outputs('Loop V4 WhatsApp Parts', 1), ['Respond to V4 Chat']);
 });
 
@@ -149,6 +153,8 @@ test('V4 n8n response validation preserves arbitrary natural language and valida
     request_id: UUID, model: 'gpt-6.1-sol', generation_status: 'generated',
     response: 'Con huauzontlez puedes hacer algo rico aunque la palabra esté escrita distinto.',
     memory_updates: [{ kind: 'preference', action: 'add', value: 'le gustan los huauzontles' }], memory_update_count: 1, proactive_outcome: 'open', proactive_outcome_status: 'valid',
+    episode_semantics: { interaction: 'same_episode_refinement', food_guidance: 'substantive', episode_relation: 'original_episode', safety_scope: 'none' },
+    commercial_candidate: false,
   };
   const validated = runCode('Validate V4 Conversation Engine Response', { response }, target => {
     assert.equal(target, 'Build V4 Conversation Engine Request');

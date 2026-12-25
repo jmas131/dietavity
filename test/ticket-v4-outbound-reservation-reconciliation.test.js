@@ -17,7 +17,8 @@ const outputs = (name, index = 0) => (workflow.connections[name]?.main?.[index] 
 test('V4 reconciliation is an explicit, terminally bounded claim branch', () => {
   assert.deepEqual(outputs('Route Session Claim State', 3), ['Reconcile V4 Outbound Reservation']);
   assert.equal(node('Reconcile V4 Outbound Reservation').parameters.query, ordering.CLAIM_V4_OUTBOUND_RECONCILIATION_SQL);
-  assert.deepEqual(outputs('Route V4 Outbound Reconciliation', 0), ['Mark Session Inbound Complete']);
+  assert.deepEqual(outputs('Route V4 Outbound Reconciliation', 0), ['Read Persisted Commercial Candidate']);
+  assert.deepEqual(outputs('Read Persisted Commercial Candidate'), ['Route Persisted Commercial Completion']);
   assert.deepEqual(outputs('Route V4 Outbound Reconciliation', 1), ['Respond to Reconciled V4 Reservation']);
   assert.deepEqual(outputs('Route V4 Outbound Reconciliation', 2), ['End — V4 Reconciliation Escalated']);
   assert.deepEqual(outputs('Assert Reconciled V4 Reservation Accepted'), ['Reconcile V4 Outbound Reservation']);
@@ -41,7 +42,7 @@ test('reconciliation locks FIFO ownership, repairs only persisted SID evidence, 
 
 test('poller excludes an entire session behind an escalated FIFO head', () => {
   const finder = poller.nodes.find(value => value.name === 'Find Verified WhatsApp Sessions');
-  assert.match(finder.parameters.query, /^SELECT head\.session_id\nFROM public\.messages AS head/m);
+  assert.match(finder.parameters.query, /^SELECT head\.session_id, 'inbound'::text AS work_kind\nFROM public\.messages AS head/m);
   assert.match(finder.parameters.query, /head\.metadata->>'reconciliation_state' IS DISTINCT FROM 'operator_required'/);
   assert.match(finder.parameters.query, /MIN\(earlier\.processing_order\)/);
   assert.match(migration, /processing_completed_at IS NULL/);

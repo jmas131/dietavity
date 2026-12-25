@@ -89,7 +89,7 @@ test('workflow identity, trigger, credentials, settings, and connections remain 
 
   const claimTrigger = node('Receive Verified WhatsApp Sessions');
   assert.equal(claimTrigger.type, 'n8n-nodes-base.executeWorkflowTrigger');
-  assert.deepEqual(outputs('Receive Verified WhatsApp Sessions'), ['Claim Next Session Inbound']);
+  assert.deepEqual(outputs('Receive Verified WhatsApp Sessions'), ['Validate Recovery Work Kind']);
   assert.deepEqual(outputs('Claim Next Session Inbound'), ['Serialize V4 Acquired Claims']);
   assert.deepEqual(outputs('Serialize V4 Acquired Claims'), ['Route V4 Serialized Claim']);
   assert.deepEqual(outputs('Route V4 Serialized Claim', 1), ['Route Session Claim State']);

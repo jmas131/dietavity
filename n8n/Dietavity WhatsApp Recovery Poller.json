@@ -4,6 +4,20 @@
   "nodes": [
     {
       "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT 'commercial_offer'::text AS work_kind, f.outbound_id AS offer_obligation_id, m.session_id FROM public.find_commercial_offer_recovery() AS f JOIN public.messages AS m ON m.id=f.outbound_id AND m.direction='outbound';",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [1184, 448],
+      "id": "cd4bd2fa-31e8-45cb-b22b-a25c2d59502d",
+      "name": "Find Recoverable Commercial Offers",
+      "credentials": {"postgres": {"id": "gXJ1myheSM6x1XB8", "name": "Postgres account"}},
+      "notes": "Discovery only; the Sales Engine claim RPC rechecks authorization before any provider call."
+    },
+    {
+      "parameters": {
         "rule": {
           "interval": [
             {
@@ -26,7 +40,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT head.session_id\nFROM public.messages AS head\nWHERE head.direction = 'inbound'\n  AND head.processing_order IS NOT NULL\n  AND head.processing_completed_at IS NULL\n  AND head.processing_order = (\n    SELECT MIN(earlier.processing_order)\n    FROM public.messages AS earlier\n    WHERE earlier.session_id = head.session_id\n      AND earlier.direction = 'inbound'\n      AND earlier.processing_order IS NOT NULL\n      AND earlier.processing_completed_at IS NULL\n  )\n  AND head.metadata->>'reconciliation_state' IS DISTINCT FROM 'operator_required'\n  AND (\n    head.processing_owner IS NULL\n    OR head.processing_lease_until IS NULL\n    OR head.processing_lease_until <= NOW()\n  )\nORDER BY head.session_id;",
+        "query": "SELECT head.session_id, 'inbound'::text AS work_kind\nFROM public.messages AS head\nWHERE head.direction = 'inbound'\n  AND head.processing_order IS NOT NULL\n  AND head.processing_completed_at IS NULL\n  AND head.processing_order = (\n    SELECT MIN(earlier.processing_order)\n    FROM public.messages AS earlier\n    WHERE earlier.session_id = head.session_id\n      AND earlier.direction = 'inbound'\n      AND earlier.processing_order IS NOT NULL\n      AND earlier.processing_completed_at IS NULL\n  )\n  AND head.metadata->>'reconciliation_state' IS DISTINCT FROM 'operator_required'\n  AND (\n    head.processing_owner IS NULL\n    OR head.processing_lease_until IS NULL\n    OR head.processing_lease_until <= NOW()\n  )\nORDER BY head.session_id;",
         "options": {}
       },
       "type": "n8n-nodes-base.postgres",
@@ -72,11 +86,27 @@
             "node": "Find Verified WhatsApp Sessions",
             "type": "main",
             "index": 0
+          },
+          {
+            "node": "Find Recoverable Commercial Offers",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
     },
     "Find Verified WhatsApp Sessions": {
+      "main": [
+        [
+          {
+            "node": "Execute Dietavity Sales Engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Recoverable Commercial Offers": {
       "main": [
         [
           {

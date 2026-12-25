@@ -15,8 +15,8 @@ test('V4 requires contextual closure outcomes without a second model call', () =
   const unavailable = validateModelOutput({ response: 'Hola', memory_updates: [] });
   assert.equal(unavailable.proactive_outcome, null);
   assert.equal(unavailable.proactive_outcome_status, 'invalid_or_missing');
-  assert.equal(buildResponse({ request: buildRequest(request), model: 'gpt-6.1-sol', output: { response: 'Gracias.', memory_updates: [], proactive_outcome: 'closed' } }).proactive_outcome, 'closed');
-  assert.deepEqual(responseFormat().json_schema.schema.required, ['response', 'memory_updates', 'proactive_outcome']);
+  assert.equal(buildResponse({ request: buildRequest(request), model: 'gpt-6.1-sol', commercialCandidate: false, output: { response: 'Gracias.', memory_updates: [], proactive_outcome: 'closed' } }).proactive_outcome, 'closed');
+  assert.deepEqual(responseFormat().json_schema.schema.required, ['response', 'memory_updates', 'proactive_outcome', 'episode_semantics']);
 });
 test('prompt provides contextual closure calibration and permanent opt-out semantics', () => {
   for (const text of ['Gracias, no me interesa', 'No, gracias', 'No me interesa esa receta', 'Está muy caro', 'Ahorita no', 'No me vuelvan a escribir']) assert.match(PRIMARY_CONVERSATION_SYSTEM_PROMPT, new RegExp(text, 'u'));
@@ -25,7 +25,9 @@ test('prompt provides contextual closure calibration and permanent opt-out seman
 });
 test('workflow passes the outcome through guarded reservation', () => {
   assert.match(node('Validate V4 Conversation Engine Response').parameters.jsCode, /proactive_outcome/u);
-  assert.match(node('Reserve V4 Reply With Memory').parameters.query, /reserve_conversation_v4_reply_with_proactive_eligibility/u);
+  assert.match(node('Reserve V4 Reply With Memory').parameters.query, /reserve_conversation_v4_reply_with_commercial_candidate/u);
+  const commercial = fs.readFileSync(path.join(__dirname, '../database/migrations/20261223_ticket_97b2b_commercial_episode.sql'), 'utf8');
+  assert.match(commercial, /PERFORM public\.reserve_conversation_v4_reply_with_proactive_eligibility\(reservation_payload\)/u);
   assert.match(node('Reserve V4 Reply With Memory').parameters.options.queryReplacement, /proactive_outcome: \$json\.proactive_outcome/u);
 });
 test('migration fails closed and protects replay, suppression, and new inbound revalidation', () => {
