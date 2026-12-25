@@ -45,7 +45,7 @@ test('commercial reservation SQL and schema share one locked access refresh cont
 test('V4 workflow passes the exact generation snapshot and sends the reserved ledger body', () => {
   const access = { feature_enabled: true, free_consumed: false, free_episode_inbound_id: null, grandfathered_trial_active: false, paid_active: true };
   const claimed = { id: '00000000-0000-4000-8000-000000000001', session_id: 'synthetic-session', provider_message_sid: 'SM11111111111111111111111111111111' };
-  const reply = { logical_assistant_response: 'GUIDANCE_SENTINEL', whatsapp_parts: ['GUIDANCE_SENTINEL'], memory_updates: [], proactive_outcome: 'open', proactive_outcome_status: 'valid', episode_semantics: { interaction: 'new_food_decision', food_guidance: 'substantive', episode_relation: 'new', safety_scope: 'none' } };
+  const reply = { logical_assistant_response: 'GUIDANCE_SENTINEL', whatsapp_parts: ['GUIDANCE_SENTINEL'], memory_updates: [], proactive_outcome: 'open', proactive_outcome_status: 'valid', commercial_candidate: false, episode_semantics: { interaction: 'new_food_decision', food_guidance: 'substantive', episode_relation: 'new', safety_scope: 'none' } };
   const expression = node('Reserve V4 Reply With Memory').parameters.options.queryReplacement;
   const result = JSON.parse(vm.runInNewContext(expression.slice(3, -2), { JSON, $json: reply, $execution: { id: 'owner' }, $: name => ({ item: { json: name === 'Claim Next Session Inbound' ? claimed : name === 'Build V4 Conversation Engine Request' ? { commercial_episode: access } : (() => { throw Error(name); })() } }) }));
   assert.deepEqual(result.commercial_access_snapshot, access);

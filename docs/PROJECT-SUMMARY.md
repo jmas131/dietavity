@@ -159,6 +159,15 @@ current paywall, purchase flow, recurring subscription, or billing system; no
 public activation is authorized until its operational and policy prerequisites
 are met.
 
+The draft Ticket 97B.2B API and Sales Engine exchange a validated commercial
+candidate in the V4 response. Their closed response contracts require a
+coordinated rollout or a separately reviewed compatibility stage: an older
+workflow rejects the added field, and the new workflow rejects an older API
+response without it. Before commercial activation, update and review the V4
+commercial product authority to match the approved experiment; payment and
+entitlement paths and launch policies must also be operational and approved.
+No available checkout is implied by this draft implementation.
+
 ## Status and priorities
 
 ### Completed and deployed

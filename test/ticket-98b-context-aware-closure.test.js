@@ -15,7 +15,7 @@ test('V4 requires contextual closure outcomes without a second model call', () =
   const unavailable = validateModelOutput({ response: 'Hola', memory_updates: [] });
   assert.equal(unavailable.proactive_outcome, null);
   assert.equal(unavailable.proactive_outcome_status, 'invalid_or_missing');
-  assert.equal(buildResponse({ request: buildRequest(request), model: 'gpt-6.1-sol', output: { response: 'Gracias.', memory_updates: [], proactive_outcome: 'closed' } }).proactive_outcome, 'closed');
+  assert.equal(buildResponse({ request: buildRequest(request), model: 'gpt-6.1-sol', commercialCandidate: false, output: { response: 'Gracias.', memory_updates: [], proactive_outcome: 'closed' } }).proactive_outcome, 'closed');
   assert.deepEqual(responseFormat().json_schema.schema.required, ['response', 'memory_updates', 'proactive_outcome', 'episode_semantics']);
 });
 test('prompt provides contextual closure calibration and permanent opt-out semantics', () => {

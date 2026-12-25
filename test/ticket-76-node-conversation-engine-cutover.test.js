@@ -154,6 +154,7 @@ test('V4 n8n response validation preserves arbitrary natural language and valida
     response: 'Con huauzontlez puedes hacer algo rico aunque la palabra esté escrita distinto.',
     memory_updates: [{ kind: 'preference', action: 'add', value: 'le gustan los huauzontles' }], memory_update_count: 1, proactive_outcome: 'open', proactive_outcome_status: 'valid',
     episode_semantics: { interaction: 'same_episode_refinement', food_guidance: 'substantive', episode_relation: 'original_episode', safety_scope: 'none' },
+    commercial_candidate: false,
   };
   const validated = runCode('Validate V4 Conversation Engine Response', { response }, target => {
     assert.equal(target, 'Build V4 Conversation Engine Request');
