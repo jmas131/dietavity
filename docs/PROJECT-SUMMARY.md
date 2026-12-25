@@ -159,14 +159,27 @@ current paywall, purchase flow, recurring subscription, or billing system; no
 public activation is authorized until its operational and policy prerequisites
 are met.
 
-The draft Ticket 97B.2B API and Sales Engine exchange a validated commercial
+Ticket 97B.2B implementation is complete in the reviewed PR, including the
+commercial episode and paywall policy, reservation and finalization paths,
+and offer recovery integration. This is repository evidence, not evidence of
+production deployment or commercial activation. Commercial enforcement stays
+default-off. The operator reported the disposable PostgreSQL integration suite
+passed at checkpoint `dce1c57` (1 passed, 0 failed, 0 skipped); the subsequent
+policy consistency correction did not change database transactions. The full
+repository suite at `18823cf` passed 1,394 tests with 0 failures and 26 skips,
+including database-dependent tests skipped in that run.
+
+The Ticket 97B.2B API and Sales Engine exchange a validated commercial
 candidate in the V4 response. Their closed response contracts require a
 coordinated rollout or a separately reviewed compatibility stage: an older
 workflow rejects the added field, and the new workflow rejects an older API
 response without it. Before commercial activation, update and review the V4
 commercial product authority to match the approved experiment; payment and
-entitlement paths and launch policies must also be operational and approved.
-No available checkout is implied by this draft implementation.
+entitlement paths must be operational and approved, as must refund, dispute,
+cancellation and final checkout policies. Paid proactive eligibility and the
+limited pre-activation contextual assistance policy must be enforced with
+Ticket 98 safeguards before rollout. No available checkout is implied by this
+implementation.
 
 ## Status and priorities
 
