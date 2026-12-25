@@ -20,6 +20,7 @@ test('inactive generated checkout uses a fixed offer, server price and retry-sta
   assert.equal(create.parameters.contentType, 'form-urlencoded');
   const body = Object.fromEntries(create.parameters.bodyParameters.parameters.map(p => [p.name,p.value]));
   assert.equal(body.mode, 'payment');
+  assert.equal(body['expand[0]'], 'line_items');
   assert.equal(body['line_items[0][price]'], '={{ $json.price }}');
   assert.equal(body['line_items[0][quantity]'], '1');
   assert.deepEqual([body['payment_method_types[0]'],body['payment_method_types[1]']], ['card','oxxo']);
@@ -82,8 +83,45 @@ test('embedded evidence projection matches source and ignores wrong intents and 
   assert.equal(project(session,{data:[]},job).succeeded,undefined);
 });
 
+test('payment reconciliation follows a saved cursor and selects the matching later success', () => {
+  const url=node('Read Success Events').parameters.url;
+  assert.match(url,/starting_after=/);
+  assert.match(url,/after_event/);
+  const session={ payment_intent:{ id:'pi_Delayed' } };
+  const page={has_more:true,data:Array.from({length:100},(_,idx)=>({
+    id:'evt_'+idx,type:'payment_intent.succeeded',data:{object:{id:'pi_Another',status:'succeeded'}},
+  }))};
+  const first=project(session,page,{});
+  assert.equal(first.next_event,'evt_99');
+  assert.equal(first.event,undefined);
+  const match={...page.data[0],id:'evt_Target',created:12345,data:{object:{id:'pi_Delayed',status:'succeeded'}}};
+  const second=project(session,{data:[match],has_more:false},{after_event:first.next_event});
+  assert.equal(second.next_event,undefined);
+  assert.equal(second.event,'evt_Target');
+  assert.equal(second.succeeded,12345);
+});
+
+test('link delivery requires a complete one-time test catalog projection on creation and recovery', () => {
+  const price={currency:'mxn',type:'one_time',livemode:false,unit_amount:49900,product:'prod_Test',id:'price_Test'};
+  const item={price,quantity:1,amount_total:49900,currency:'mxn'};
+  const session={line_items:{data:[item],has_more:false},url:'https://checkout.stripe.com/c/pay/cs_test_Test',status:'open'};
+  for (const operation of ['create','retrieve']) {
+    const evidence=project(session,null,{operation});
+    assert.equal(evidence.url,session.url);
+    assert.equal(evidence.single_item,true);
+    for (const bad of [{currency:'usd'},{livemode:true},{unit_amount:24900},{type:'recurring'}]) {
+      const line={...item,price:{...price,...bad}};
+      assert.equal(project({...session,line_items:{has_more:false,data:[line]}},null,{operation}).single_item,false);
+    }
+    assert.equal(project({...session,status:'expired'},null,{operation}).url,undefined);
+  }
+});
+
 test('snapshot includes identical backend-only migration', () => {
   const sql = fs.readFileSync('database/migrations/20261224_ticket_97b3b_payments.sql','utf8');
-  assert.ok(fs.readFileSync('database/schema.sql','utf8').includes(sql));
+  const review = fs.readFileSync('database/migrations/20261225_ticket_97b3b_review.sql','utf8');
+  const schema = fs.readFileSync('database/schema.sql','utf8');
+  assert.ok(schema.includes(sql) && schema.includes(review));
+  assert.doesNotMatch(review,/public\.(purchases|programs|subscriptions|sales_funnel_events)\b/);
   assert.doesNotMatch(sql,/public\.(purchases|programs|subscriptions|sales_funnel_events)\b/);
 });

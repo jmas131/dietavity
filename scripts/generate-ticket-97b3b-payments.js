@@ -41,16 +41,20 @@ function project(session, events, job) {
   const item = lines?.data?.[0];
   const success = events?.data?.find(event => event.type === 'payment_intent.succeeded'
     && event.data?.object?.id === pi.id && event.data.object.status === 'succeeded');
+  const last = events?.data?.at(-1);
   const refund = charge.refunds?.data?.find(r => r.status === 'succeeded' && r.charge === charge.id);
   return {
     attempt_id: job.attempt, token: job.token,
     id: session.id, reference: session.client_reference_id, livemode: session.livemode,
     mode: session.mode, status: session.status, payment_status: session.payment_status,
     amount: session.amount_total, currency: session.currency, attempt: session.metadata?.wa_attempt,
-    product: session.metadata?.purchase_type, url: job.operation === 'create' ? session.url : undefined,
+    product: session.metadata?.purchase_type, url: session.status === 'open' ? session.url : undefined,
+    expires: session.expires_at, no_intent: session.payment_intent === null,
+    next_event: !success && events?.has_more === true ? last?.id : undefined,
+    end_of_events: events?.has_more === false,
     price: item?.price?.id, stripe_product: item?.price?.product, quantity: item?.quantity,
     single_item: lines?.has_more === false && lines.data?.length === 1 && item?.amount_total === 49900
-      && item?.currency === 'mxn' && item?.price?.type === 'one_time' && item.price.unit_amount === 49900,
+      && item?.currency === 'mxn' && item?.price?.currency === 'mxn' && item.price.livemode === false && item.price.type === 'one_time' && item.price.unit_amount === 49900,
     intent: pi.id, intent_attempt: pi.metadata?.wa_attempt, intent_status: pi.status,
     received: pi.amount_received, intent_currency: pi.currency, intent_live: pi.livemode,
     charge: charge.id, charge_intent: charge.payment_intent, charge_live: charge.livemode,
@@ -105,7 +109,7 @@ function build(w) {
   connect('Claim Attempt', 'Needs Session');
   connect('Needs Session', 'Create Checkout', 'Read Checkout');
   const fields = {
-    mode: 'payment', success_url: '={{ $json.destination }}', client_reference_id: '=wa90:{{ $json.attempt }}',
+    'expand[0]': 'line_items', mode: 'payment', success_url: '={{ $json.destination }}', client_reference_id: '=wa90:{{ $json.attempt }}',
     'payment_method_types[0]': 'card', 'payment_method_types[1]': 'oxxo',
     'line_items[0][price]': '={{ $json.price }}', 'line_items[0][quantity]': '1',
     'metadata[purchase_type]': 'wa90', 'metadata[wa_attempt]': '={{ $json.attempt }}',
@@ -120,7 +124,7 @@ function build(w) {
   });
   http('Read Checkout', 'checkout/sessions/{{ encodeURIComponent($json.checkout) }}?expand[]=line_items&expand[]=payment_intent.latest_charge.refunds', 720, 130);
   branch('Needs Success Time', "={{ $json.payment_status === 'paid' && $json.payment_intent?.latest_charge?.amount_refunded === 0 }}", 960, 130);
-  http('Read Success Events', "events?type=payment_intent.succeeded&limit=100&created[gte]={{ $('Claim Attempt').item.json.since }}", 1200, 40);
+  http('Read Success Events', "events?type=payment_intent.succeeded&limit=100&created[gte]={{ $('Claim Attempt').item.json.since }}{{ $('Claim Attempt').item.json.after_event ? '&starting_after=' + encodeURIComponent($('Claim Attempt').item.json.after_event) : '' }}", 1200, 40);
   connect('Read Checkout', 'Needs Success Time');
   connect('Needs Success Time', 'Read Success Events', 'Project Session');
   connect('Read Success Events', 'Project Payment');

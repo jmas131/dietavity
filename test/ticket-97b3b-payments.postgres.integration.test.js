@@ -28,8 +28,10 @@ test('disposable WA90 ledger, entitlement, notice and owner refund transactions'
   assert.match(url, /^postgresql:\/\/postgres@127\.0\.0\.1:55439\/dietavity_97b3b_test$/);
   require('../test-support/commercial-postgres')(run, migration, 'dietavity_97b3b_test');
   run(migration('20261224_ticket_97b3b_payments.sql'));
+  run(migration('20261225_ticket_97b3b_review.sql'));
   assert.equal(run("SELECT has_function_privilege('service_role','public.owner_wa_refund(uuid,uuid)','execute')"), 'f');
   assert.equal(run("SELECT has_table_privilege('anon','public.wa_checkout_attempts','select')"), 'f');
+  const cta = '¿Quieres que te envíe el enlace de pago?';
   for (const [index,method] of ['card','oxxo'].entries()) {
     const identity = '+52555555555' + index;
     const id = run(`INSERT INTO messages(session_id,direction,body,provider,provider_message_sid,processing_order,processing_owner,processing_lease_until)
@@ -42,12 +44,21 @@ test('disposable WA90 ledger, entitlement, notice and owner refund transactions'
     assert.equal(run(flags + "UPDATE messages SET body='sí' WHERE id='"+id+"';"+reserve), 'f');
     assert.equal(run(flags + `UPDATE messages SET body='Mándame el enlace de pago' WHERE id='${id}';` + reserve), 'f');
     run(`WITH offer AS (
-      INSERT INTO messages(session_id,direction,provider,body,delivery_status,metadata)
-      VALUES ('${identity}','outbound','twilio','90 días por $499 MXN','accepted','{"commercial_offer_obligation":true}')
+      INSERT INTO messages(session_id,direction,provider,body,delivery_status,metadata,provider_message_sid)
+      VALUES ('${identity}','outbound','twilio','Ya usaste tu episodio gratuito. Puedes activar 90 días por $499 MXN con pago único, sin renovación automática. ${cta}','accepted','{"commercial_offer_obligation":true,"wa_checkout_cta":"wa90-v1"}','SM'||repeat('${index+6}',32))
       RETURNING id
     ) UPDATE conversation_commercial_access SET initial_offer_state='accepted', initial_offer_outbound_id=offer.id
       FROM offer WHERE session_id='${identity}';
       UPDATE messages SET timestamp=clock_timestamp() WHERE id='${id}';`);
+    run(`UPDATE messages SET body='Sí' WHERE id='${id}'`);
+    const offerMatch = `id=(SELECT initial_offer_outbound_id FROM conversation_commercial_access WHERE session_id='${identity}')`;
+    assert.equal(run(flags + `UPDATE messages SET delivery_status='pending' WHERE ${offerMatch};` + reserve), 'f');
+    assert.equal(run(flags + `UPDATE messages SET delivery_status='accepted',body='¿Quieres una receta?' WHERE ${offerMatch};` + reserve), 'f');
+    run(`UPDATE messages SET body='Ya usaste tu episodio gratuito. Puedes activar 90 días por $499 MXN con pago único, sin renovación automática. ${cta}' WHERE ${offerMatch}`);
+    for (const reply of ['ok','vale','sí?','sí pero cuánto cuesta','no','gracias','sí, pero después','claro','sí y quiero una receta']) {
+      assert.equal(run(flags + `UPDATE messages SET body='${reply}' WHERE id='${id}';` + reserve), 'f', reply);
+    }
+    run(`UPDATE messages SET body='${index?'Sí, por favor!':'Sí'}' WHERE id='${id}'`);
     assert.equal(run(flags + reserve), 't');
     assert.equal(run(flags + reserve), 'f');
     const claim = () => JSON.parse(run('SELECT row_to_json(job) FROM public.claim_wa_checkout() job'));
@@ -63,8 +74,17 @@ test('disposable WA90 ledger, entitlement, notice and owner refund transactions'
       metadata: { wa_attempt: attempt, purchase_type: 'wa90' }, mode: 'payment', livemode: false,
       url: 'https://checkout.stripe.com/c/pay/cs_test_' + index + '#test', status: 'open', payment_status: 'unpaid',
     };
+    session.line_items={has_more:false,data:[{amount_total:49900,currency:'mxn',quantity:1,
+      price:{currency:'mxn',livemode:false,id:'price_Test',product:'prod_Test',unit_amount:49900,type:'one_time'}}]};
+    session.payment_intent=null;
+    session.expires_at=Math.floor(Date.now()/1000)+3600;
     assert.equal(run('SELECT count(*) FROM public.claim_wa_checkout()'), '0');
     const opened = project(session, null, job);
+    for (const patch of [{price:'price_Other'},{stripe_product:'prod_Other'},{amount:1},{currency:'usd'},
+      {quantity:2},{single_item:false},{single_item:null},{no_intent:false},{expires:1}]) {
+      record(job,{...opened,...patch},/WA_(SESSION|CHECKOUT)/);
+      assert.equal(run("SELECT count(*) FROM messages WHERE message_kind='checkout' AND session_id='"+identity+"'"), '0');
+    }
     assert.equal(record(first, opened), 'stale');
     assert.equal(record(job,opened),'created');
     assert.equal(record(job,opened),'stale');
@@ -72,21 +92,78 @@ test('disposable WA90 ledger, entitlement, notice and owner refund transactions'
     assert.match(link,/^[a-f0-9-]{36}$/);
     assert.equal(run('SELECT outbound FROM public.claim_wa_notice()'),'');
     run(`SELECT public.finish_wa_notice('${link}','SM'||repeat('${index+2}',32))`);
+    function followup(body, position) {
+      const next = run(`INSERT INTO messages(session_id,direction,body,provider,provider_message_sid,processing_order,processing_owner,processing_lease_until)
+        VALUES('${identity}','inbound','${body}','twilio','SM'||substr(md5(random()::text),1,32),${position},'owner',now()+interval '5 minutes') RETURNING id;`);
+      return reserve.replace(id,next);
+    }
+    const unrelated = followup('Sí, por favor', 9+index*10);
+    assert.equal(run(flags + unrelated), 'f');
+    const request = followup('¿Me das información?', 10+index*10);
+    assert.equal(run(flags + request), 'f');
+    const again = followup('Reenvíame el enlace de pago por favor', 11+index*10);
+    assert.equal(run(flags + again), 't');
+    assert.equal(run(flags + again), 'f');
+    const recovered = claim();
+    assert.equal(recovered.operation, 'retrieve');
+    assert.equal(recovered.checkout, session.id);
+    assert.equal(record(recovered, project(session,null,recovered)), 'recovered');
+    assert.equal(run(`SELECT count(*) FROM wa_checkout_attempts WHERE session_id='${identity}'`), '1');
+    const secondLink = run('SELECT outbound FROM public.claim_wa_notice()');
+    assert.ok(secondLink && secondLink !== link);
+    assert.equal(run('SELECT count(*) FROM public.claim_wa_notice()'), '0');
+    const uncertain = followup('Quiero pagar los 90 días', 12+index*10);
+    assert.equal(run(flags + uncertain), 'f');
+    assert.equal(run('SELECT count(*) FROM public.claim_wa_notice()'), '0');
+    run(`UPDATE messages SET delivery_status='failed' WHERE id='${secondLink}'`);
+    const retry = followup('Mándame el enlace de pago', 13+index*10);
+    assert.equal(run(flags + retry), 't');
+    const failed = claim();
+    assert.equal(failed.checkout,session.id);
+    assert.equal(record(failed,project(session,null,failed)),'recovered');
+    run(`UPDATE messages SET timestamp=now()-interval '16 minutes' WHERE delivery_status='pending' AND message_kind='checkout'`);
+    assert.equal(run('SELECT count(*) FROM public.claim_wa_notice()'), '0');
+    const last = followup('Quiero comprar los 90 días por $499 MXN', 14+index*10);
+    assert.equal(run(flags + last), 't');
+    const deferred = claim();
+    assert.equal(record(deferred,project(session,null,deferred)),'recovered');
+    const thirdLink = run('SELECT outbound FROM public.claim_wa_notice()');
+    assert.ok(thirdLink);
+    run(`SELECT public.finish_wa_notice('${thirdLink}','SM'||repeat('${index+4}',32))`);
     const waiting = claim();
     session.status = 'complete';
     assert.equal(record(waiting,project(session,null,waiting)),'pending');
     assert.equal(run(`SELECT count(*) FROM commercial_entitlements WHERE session_id='${identity}'`),'0');
     run(`SELECT public.wake_wa_checkout('${session.id}')`);
-    const check = claim();
+    if (method === 'oxxo') {
+      run(`UPDATE wa_checkout_attempts SET created_at=now()-interval '9 days',tries=500 WHERE id='${attempt}'`);
+      const voucher=claim();
+      session.payment_intent = {id:'pi_'+index,status:'requires_action',livemode:false,
+        metadata:{wa_attempt:attempt},next_action:{type:'oxxo_display_details'}};
+      assert.equal(record(voucher,project(session,null,voucher)),'pending');
+      // No new exposure when the customer asks again during settlement.
+      assert.equal(run(flags + followup('Quiero pagar los 90 días', 29)), 't');
+      const unpaid=claim();
+      assert.equal(unpaid.operation,'retrieve');
+      assert.equal(record(unpaid,project(session,null,unpaid)),'pending');
+      assert.equal(run('SELECT count(*) FROM public.claim_wa_notice()'),'0');
+      assert.equal(run(`SELECT count(*) FROM commercial_entitlements WHERE session_id='${identity}'`),'0');
+      run(`UPDATE wa_checkout_attempts SET due_at=now() WHERE id='${attempt}'`);
+    }
+    let check = claim();
     const intent = 'pi_' + index;
     const charge = { id:'ch_'+index, payment_intent:intent, livemode:false, status:'succeeded',
       amount_captured:49900, currency:'mxn', disputed:false, amount_refunded:0, payment_method_details:{type:method} };
     session.payment_status='paid';
     session.payment_intent={id:intent,metadata:{wa_attempt:attempt},amount_received:49900,currency:'mxn',livemode:false,status:'succeeded',latest_charge:charge};
-    session.line_items={has_more:false,data:[{amount_total:49900,currency:'mxn',quantity:1,
-      price:{id:'price_Test',product:'prod_Test',unit_amount:49900,type:'one_time'}}]};
     const events={data:[{type:'payment_intent.succeeded',id:'evt_'+index,livemode:false,created:Number(job.since)+270,
       data:{object:{id:intent,status:'succeeded'}}}]};
+    const otherEvents = {data:Array.from({length:100},(_,i)=>({id:'evt_Another'+i,type:'payment_intent.succeeded',
+      data:{object:{id:'pi_Other',status:'succeeded'}}})),has_more:true};
+    assert.equal(record(check,project(session,otherEvents,check)),'next_page');
+    assert.equal(run(`SELECT count(*) FROM commercial_entitlements WHERE session_id='${identity}'`),'0');
+    check=claim();
+    assert.equal(check.after_event,'evt_Another99');
     const paid=project(session,events,check);
     for (const patch of [{currency:'usd'},{livemode:true},{amount:24900},{price:'price_Other'},{method:'cash'},
       {single_item:false},{received:0},{disputed:true},{event:null},{intent_attempt:null},{amount_refunded:1}]) {
@@ -105,7 +182,11 @@ test('disposable WA90 ledger, entitlement, notice and owner refund transactions'
     assert.equal(run(`SELECT count(*) FROM commercial_entitlements g JOIN wa_checkout_attempts a
       ON g.source_reference='wa90:'||a.id WHERE a.id='${attempt}' AND g.starts_at=a.activated_at
       AND g.ends_at-g.starts_at=interval '2160 hours' AND a.stripe_succeeded_at<g.starts_at`),'1');
-    if (method==='oxxo') run(`UPDATE messages SET timestamp=now()-interval '25 hours' WHERE id='${id}'`);
+    if (method==='oxxo') run(`UPDATE messages SET timestamp=now()-interval '25 hours' WHERE session_id='${identity}'`);
+    const grant = `SELECT status FROM commercial_entitlements WHERE source_reference='wa90:${attempt}'`;
+    assert.equal(run(grant), 'active');
+    run(`INSERT INTO commercial_entitlements(session_id,kind,starts_at,ends_at,source_reference)
+      VALUES('${identity}','paid_90_day',now()-interval '10 days',now()-interval '1 day','earlier:${attempt}')`);
     const confirmation=run('SELECT outbound FROM public.claim_wa_notice()');
     if (method==='card') {
       assert.ok(confirmation);
@@ -115,14 +196,62 @@ test('disposable WA90 ledger, entitlement, notice and owner refund transactions'
       record(verify,paid,/WA_REFUND/);
       charge.amount_refunded=49900;
       charge.refunds={data:[{id:'re_Test',charge:charge.id,amount:49900,currency:'mxn',livemode:false,status:'succeeded'}]};
-      assert.equal(record(verify,project(session,null,verify)),'refund_verified');
+      const evidence=project(session,null,verify);
+      record(verify,{...evidence,refund_amount:24900},/WA_REFUND/);
+      assert.equal(run(grant),'active');
+      // A write failure after revocation rolls back both changes.
+      run(`CREATE FUNCTION public.reject_refund() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+        RAISE EXCEPTION 'injected refund failure'; END $$;
+        CREATE TRIGGER reject_refund BEFORE UPDATE ON wa_checkout_attempts
+        FOR EACH ROW WHEN (NEW.refund_reference IS NOT NULL) EXECUTE FUNCTION reject_refund();`);
+      record(verify,evidence,/injected refund failure/);
+      assert.equal(run(grant),'active');
+      run('DROP TRIGGER reject_refund ON wa_checkout_attempts; DROP FUNCTION public.reject_refund()');
+      assert.equal(record(verify,evidence),'refund_verified');
+      assert.equal(record(verify,evidence),'stale');
+      run(`SELECT public.owner_wa_refund('${attempt}')`);
+      assert.equal(run('SELECT count(*) FROM public.claim_wa_checkout()'),'0');
     } else {
       assert.equal(confirmation,'');
       run(`SELECT public.owner_wa_refund('${attempt}')`,/WA_REFUND/);
-      run(`SELECT public.owner_wa_refund('${attempt}',gen_random_uuid())`);
+      const receipt=run('SELECT gen_random_uuid()');
+      const settle=`SELECT public.owner_wa_refund('${attempt}','${receipt}')`;
+      run(settle);
+      run(settle);
+      run(`SELECT public.owner_wa_refund('${attempt}',gen_random_uuid())`, /WA_REFUND_CONFLICT/);
     }
+    assert.equal(run(grant),'revoked');
+    assert.equal(run(`SELECT count(*) FROM commercial_entitlements WHERE source_reference='earlier:${attempt}' AND status='active'`),'1');
+    assert.equal(run(`SELECT paid_active FROM read_conversation_commercial_episode('${identity}')`),'f');
+    assert.equal(run(`SELECT count(*) FROM commercial_entitlements g JOIN wa_checkout_attempts a ON g.source_reference='wa90:'||a.id
+      WHERE a.id='${attempt}' AND g.revoked_at=a.refunded_at`),'1');
     assert.equal(run(`SELECT count(*) FROM messages WHERE idempotency_key='wa90:confirmation:${attempt}' AND delivery_status='${index?'failed':'accepted'}'`),'1');
     assert.equal(run('SELECT count(*) FROM public.claim_wa_notice()'), '0');
     assert.equal(run(`SELECT count(*) FROM wa_checkout_attempts WHERE id='${attempt}' AND refund_reference IS NOT NULL`),'1');
+
+    if (method === 'oxxo') {
+      // A fresh order after a verified full refund is a new customer decision.
+      const newOrder = followup('Deseo comprar el acceso por 90 días', 30);
+      assert.equal(run(flags + newOrder), 't');
+      const expiring = claim();
+      const staleSession = { ...session, id:'cs_test_expiring', payment_intent:null, status:'open', payment_status:'unpaid',
+        metadata:{...session.metadata,wa_attempt:expiring.attempt}, client_reference_id:'wa90:'+expiring.attempt,
+        url:'https://checkout.stripe.com/c/pay/cs_test_expiring#test' };
+      const commit = (task, data) => run(flags + `SELECT public.record_wa_checkout('${task.attempt}','${task.token}','${JSON.stringify(project(data,null,task))}'::jsonb)`);
+      assert.equal(commit(expiring, staleSession),'created');
+      const ask=followup('Quiero pagar los 90 días',31);
+      assert.equal(run(flags + ask),'t');
+      const expired=claim();
+      assert.equal(expired.operation,'retrieve');
+      staleSession.status='expired';
+      assert.equal(commit(expired,staleSession),'replaced');
+      assert.equal(commit(expired,staleSession),'stale');
+      const replacement=claim();
+      assert.notEqual(replacement.attempt,expiring.attempt);
+      assert.equal(replacement.operation,'create');
+      assert.equal(run(`SELECT count(*) FROM wa_checkout_attempts WHERE session_id='${identity}' AND phase='creating'`),'1');
+      assert.equal(run('SELECT count(*) FROM public.claim_wa_notice()'),'0');
+      assert.equal(run('SELECT count(*) FROM public.claim_wa_checkout()'),'0');
+    }
   }
 });
