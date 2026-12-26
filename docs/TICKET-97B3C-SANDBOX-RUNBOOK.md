@@ -10,7 +10,7 @@ This is a plan for a named sandbox operator and an independent observer. Prepara
 
 | Stage | Entry condition | Exit evidence |
 |---|---|---|
-| A · Prepare | Clean disposable workstation, pinned source, synthetic data | Both gates off, empty restored database, reviewed inactive imports, no provider traffic |
+| A · Prepare | Isolated local project, pinned source, synthetic data | Both gates off, empty restored database, reviewed inactive imports, no provider traffic |
 | B · Prove transport | Separate approval for isolated accounts, registration and sandbox traffic | Invalid signatures rejected, valid signatures accepted across restart, actual event set and fallback recorded |
 | C · Prove checkout | Separate authorization for **both** gates in this sandbox only, fresh identity and agreed message budget | Payment, access, delivery and historical isolation evidence for every row below |
 | D · Close | Every stop, failure or completion | Provider endpoints removed, stack disposed, redacted evidence and exceptions submitted |
@@ -279,113 +279,109 @@ For **unpaid** record actual `Session.status` and `payment_status`, intent statu
 
 ## A1 · Freeze the boundaries
 
-Use a dedicated disposable local VM with Docker, Bash 5, Git, Node 20, Python 3, jq, curl, OpenSSL, PostgreSQL 18 client tools, the Supabase CLI and a private browser profile. Start in this repository with the companion evidence file available. Run only one fenced block at a time and inspect its result. A later approval for provider tests must identify the isolated accounts and endpoints explicitly. Use an existing **empty** sandbox host, TLS ingress and private V4 service if they meet these checks. A dedicated Docker project and fresh data stores are mandatory even on a reused host. Keep the editor and database on loopback. Deny network paths to production, other local stacks, cloud metadata and home/LAN services. Only allow the sandbox dependencies listed below. No production dumps, cloned credential stores, tunnels to shared services, external error handler or existing webhook paths.
+Use the Mac project checks below for database preparation. A later integrated exercise additionally needs Bash 5, Node 20, jq, curl, OpenSSL, a private browser profile, reviewed sandbox-only TLS ingress and private V4 bindings. Deny paths to production and legacy fulfillment. Keep real dumps, shared credentials and production callback routes outside the project.
 
-Use an isolated Stripe Sandbox account, preferably a dedicated Mexican sandbox, with no other event consumers or legacy products. Require the account ID and region from a second operator. A test key belonging to the regular merchant account is insufficient isolation. Use an empty Twilio subaccount with its own sandbox, its own authorized sender and **one** consenting staff WhatsApp recipient. Twilio's working Sandbox uses real provider credentials and can deliver and bill real messages. Trial/test API credentials alone cannot prove delivery. An existing sender carrying customer traffic is disqualifying.
+For separately approved integrated tests, use an isolated Stripe Sandbox account, preferably a dedicated Mexican sandbox, with no other event consumers or legacy products. Require the account ID and region from a second operator. A test key belonging to the regular merchant account is insufficient isolation. Use an empty Twilio subaccount with its own sandbox, its own authorized sender and **one** consenting staff WhatsApp recipient. Twilio's working Sandbox uses real provider credentials and can deliver and bill real messages. Trial/test API credentials alone cannot prove delivery. An existing sender carrying customer traffic is disqualifying.
 
 For the entire run use **one case per fresh database** or a distinct, consented test participant per case with only that participant allowed at a time. Never reset access to recycle a person in the same database. Inventory the starting sandbox endpoints, subscriptions, Twilio configuration and import names. Stop for any unknown integration.
 
-### Clean checkout and disposable database
+### Mac database checkpoint · operator review first
 
-**First-stage stop.** Run only the clean checkout, disposable database and preferred empty install blocks below. Inspect the local database and flags using the following check. Do not proceed to the editor or to an external service as part of this first-stage checkpoint.
+Ticket 98KD may keep running. Historical Dietavity volumes, unrelated networks and stopped containers can stay in place. Project `wa97c` uses the local `desktop-linux` context throughout. Use a clean, trusted Mac account with exclusive control of this namespace during creation. Anyone with Docker administrator access can inspect the disposable instance.
 
-Use a new shell in the isolated VM. Check that the Docker context is local and dedicated. Abort on a port, database, project or volume collision. Use a fresh terminal after any failed step. All paths below refer to this shell; replace only the clearly marked inputs.
+**Database-only isolation.** The PostgreSQL container requires zero external network access during initialization, restore and evidence collection. The Mac checks GitHub for the PR head before creation. All database inputs come from the local pinned Git archive and an approved cached image (`--pull=never`). The Mac streams SQL over the local Docker socket using `docker exec -i` and the recorded container ID. The image supplies psql. The first administrative session uses a Unix socket. Restore and evidence use SCRAM on the container's own `127.0.0.1:55432`. The Mac has no published database port. The evidence SQL checks the psql destination inside the container.
+
+The helper creates an [internal bridge with isolated gateway mode](https://docs.docker.com/engine/network/port-publishing/#gateway-modes). Docker assigns the bridge no host address. The helper sets loopback DNS, disables raw socket capability, and checks bridge ownership, internal mode, IPv4 isolation, IPv6 disabled and zero published bindings. It checks immediately after startup, before restore and again before reporting success. It requires exactly the fresh database as the sole member on its only network, empty gateway fields and no IPv4 default route in `/proc/net/route`. These checks send no probes to external destinations. An unsupported option, extra attachment, route, publication or failed inspection blocks the restore. Preserve the blocked run for review. Never retry by attaching a shared bridge, publishing the DB or relaxing Desktop-wide settings.
+
+Docker administrator and host access remain trusted. Hold if another administrator can attach workloads without coordination. Later editor and provider traffic needs separate approval. Keep all outbound routes off the database container.
+
+| Resource | Exclusive assignment |
+|---|---|
+| Project and ownership | `wa97c`, unique label `dietavity.wa97c.run=<private directory basename>` |
+| PostgreSQL | `wa97c_db`, alias `wa97c-db`, fresh local volume `wa97c_pgdata`, dedicated bridge `wa97c_net` |
+| Listener | Container-local `127.0.0.1:55432`, database `wa97c_sandbox`, zero host publications |
+| Reserved for a later review | `wa97c_engine`, `wa97c_editor`, `127.0.0.1:15678 → 5678/tcp` |
+
+PR #32 source pin `d333d874808d2f98be3fa2b45c8277852460bf72`. Use the [Mac database helper](TICKET-97B3C-MAC.py) from this review packet in the PR #32 worktree. It uses Docker directly for internal networking, a single fresh mount and ID checks before startup. Supabase CLI 2.117.0 stays idle. A1 needs Git, Python 3.9+, Docker Desktop 29.8.0 and the cached image with its own psql client. Node 20.20.2 is available for later stages. No shadow server, API, Studio, editor, provider credentials or linked Supabase project are needed.
+
+**Read-only inventory.** Start at the PR checkout root in a clean Mac terminal. Use the local branch corresponding to the current draft. The helper verifies that the checkout equals the remote draft PR head, descends from the source pin and differs from it only in this runbook and the Mac helper. The restore reads the pinned application tree. A source change requires fresh review. Keep the two review files clean. Run without shell tracing. Repeat the inventory from the pushed revision because the previous check covered host ports under the earlier procedure.
+
+```bash
+(
+  set -eu
+  set +x
+  cd "$(git rev-parse --show-toplevel)"
+  python3 -I docs/TICKET-97B3C-MAC.py
+)
+```
+
+The inventory covers the active context and local per-user socket, server and client versions, names including stopped containers, detached volumes and networks, Compose and Supabase project labels, previous run labels, configured port maps and availability of the future editor loopback port (15678). A collision is a stop condition. Report the conflicting name or port to the operator. Leave every existing resource in place. Recheck after any change to the inventory. A failure to read the inventory also blocks setup.
+
+**Image prerequisite.** Select an independently approved, locally cached Linux Supabase Postgres 17 image with the stock Supabase bootstrap, roles, PostgreSQL extensions including Vault and the PG17 data directory. The dump came from 17.6. Verify the reviewed digest and native Mac architecture against the local image inventory. Use the immutable repository digest, for example the repository name `public.ecr.aws/supabase/postgres` followed by `@sha256:` and its 64 hex digits. A cached read-only image layer is sufficient. No access to Ticket 98KD configuration or data is needed. If the compatible digest is unavailable, record the missing image as the blocker. The helper has pulling disabled.
+
+**Database creation after operator approval only.** Run this block once from the same checkout, after reviewing inventory, isolation and the image. Paste the full reviewed repository digest at the prompt. The helper repeats preflight. It requires the image to support the snapshot’s `\restrict` command and a regular writable HBA file at `/etc/postgresql/pg_hba.conf` or `/var/lib/postgresql/data/pg_hba.conf`. On the new instance only, it prepends a SCRAM rule scoped to the scratch database, administrator and IPv4 loopback, reloads authentication and requires a successful SCRAM session before restore. It writes a private directory under `/private/tmp`, exports the exact pinned Git tree and generates a single-use cluster password. Keep the directory path, container ID, network ID and volume label private. The new container environment contains the local credential. Avoid sharing full inspect output or restore logs.
+
+```bash
+(
+  set -eu
+  set +x
+  cd "$(git rev-parse --show-toplevel)"
+  printf 'Approved local Supabase Postgres 17 repository@sha256:digest: '
+  IFS= read -r image97
+  python3 -I docs/TICKET-97B3C-MAC.py --prepare "$image97"
+)
+```
+
+The [empty restore](SCHEMA-RESTORATION.md) verifies each entire migration exactly once in order in `database/schema.sql` before allocating Docker resources.
+
+1. `20261224_ticket_97b3b_payments.sql`
+2. `20261225_ticket_97b3b_review.sql`
+3. `20261226_ticket_97b3c_oxxo_terminal_failure.sql`
+
+The snapshot includes 97B.2B. The helper verifies the container's volume, network and absence of host bindings, creates the database from template0 by container ID, sets the disposable marker and both gates off, and matches a random per-run marker over authenticated container loopback in the same psql session used for restore. It installs `btree_gist` then loads the snapshot once with error-stop. Replaying separate migration files would duplicate schema changes.
+
+**Stop for operator review.** Require the following read-only result and the completion line. The fields cover database, owner, disposable marker, effective commercial policy, both settings, zero attempts/messages/entitlements, reservation, owner refund, payment recording and validated terminal closure constraint.
+
+```text
+wa97c_sandbox|supabase_admin|wa97c|f|off|off|0|0|0|t|t|t|t
+```
+
+Hold on any unexpected listener, member, mount, failed SCRAM check, missing role or extension, interrupted restore or output mismatch. Record the failing step and new run IDs privately. Leave partial resources quarantined for review. Another run must pass fresh checks. The DB checkpoint ends here. O4 and all integrated tests remain pending.
+
+**Later approved handoff only.** In a clean Bash 5 shell on the same Mac, reconnect using the successful run directory. Check ownership and identity before the later blocks. Keep the restricted PG environment for the companion SQL.
 
 ```bash
 set -euo pipefail
 set +x
 umask 077
-BASE97=1c80b11e09f3b448085445f219137f5c26db0389
-read -rp 'Independent reviewer-approved correction commit (40 hex): ' PIN
-[[ $PIN =~ ^[0-9a-f]{40}$ && $PIN != "$BASE97" ]]
-git merge-base --is-ancestor "$BASE97" "$PIN"
-REPO=$(git rev-parse --show-toplevel)
-R=$(mktemp -d "${TMPDIR:-/tmp}/wa97c.XXXXXXXX")
+read -rp 'Private run directory from A1: ' R
+[[ $R == /private/tmp/wa97c.???????? && -d $R && ! -L $R && -O $R ]]
 cd "$R"
-git -C "$REPO" show "$PIN:docs/TICKET-97B3C-EVIDENCE.sql" > "$R/evidence.sql"
-export SUPABASE_TELEMETRY_DISABLED=true
-unset PGSSLMODE PGSERVICEFILE PGOPTIONS PGHOSTADDR PGDATABASE PGCLIENTENCODING
+unset DOCKER_HOST DOCKER_CONTEXT DOCKER_CONFIG DOCKER_TLS_VERIFY DOCKER_CERT_PATH DOCKER_API_VERSION
+unset PGHOSTADDR PGOPTIONS PGPASSWORD PGSERVICE PGSERVICEFILE PGDATABASE DATABASE_URL
 unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
-unset PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGOPTIONS PGPASSWORD PGSERVICE PGSERVICEFILE
-unset DATABASE_URL SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY STRIPE_API_KEY STRIPE_SECRET_KEY
-unset TWILIO_ACCOUNT_SID TWILIO_AUTH_TOKEN N8N_ENCRYPTION_KEY DOCKER_HOST
-git -C "$REPO" archive "$PIN" | tar -xf - -C "$R"
-test "$(git -C "$REPO" rev-parse "$PIN^{commit}")" = "$PIN"
-test ! -e .env
-test "$(docker context inspect --format '{{.Endpoints.docker.Host}}')" = 'unix:///var/run/docker.sock'
-test -z "$(docker ps -aq)"
-test -z "$(docker volume ls -q)"
-test -z "$(docker network ls -q --filter name=wa97c)"
-test -z "$(docker ps -aq --filter name=supabase_db_wa97c)"
-mkdir pg
-cd "$R/pg"
-supabase init
-sed -i.bak -E 's/^project_id = .*/project_id = "wa97c"/;s/54322/55432/g;s/54320/55430/g' supabase/config.toml
-grep -Fx 'project_id = "wa97c"' supabase/config.toml
-test ! -e supabase/.temp/project-ref
-supabase db start
-cd "$R"
-DB_CONTAINER=supabase_db_wa97c
-docker inspect "$DB_CONTAINER" --format '{{.Config.Image}} {{json .NetworkSettings.Ports}}'
-docker port "$DB_CONTAINER" 5432/tcp | grep -E ':55432$'
-export PGHOST=127.0.0.1 PGPORT=55432 PGUSER=supabase_admin PGDATABASE=wa97c_sandbox
-export PGPASSFILE="$R/pgpass"
-read -rsp 'Fresh local cluster bootstrap password: ' DB97; echo
-[[ -n $DB97 && $DB97 != *:* && $DB97 != *'\'* ]]
-printf '127.0.0.1:55432:*:supabase_admin:%s\n' "$DB97" > "$PGPASSFILE"
-unset DB97
-chmod 600 "$PGPASSFILE"
-test "$(psql -XAtq -d postgres -c "SELECT count(*) FROM pg_database WHERE datname='wa97c_sandbox'")" = 0
-psql -X -v ON_ERROR_STOP=1 -d postgres -c 'CREATE DATABASE wa97c_sandbox TEMPLATE template0;'
-psql -X -v ON_ERROR_STOP=1 -c "SELECT current_database(), current_user, current_setting('server_version'), count(*) FROM pg_tables WHERE schemaname='public';"
-```
-
-Use only the disposable cluster's bootstrap password from the local operator vault. If it differs, use only this new cluster's local bootstrap credential. The fresh database must report zero public tables. Require a host firewall blocking external access even when Docker publishes on all interfaces. Confirm pg_dump/psql compatibility with `\restrict`, Supabase roles, Vault and extensions. Use [the snapshot restore procedure](SCHEMA-RESTORATION.md). For this exact revision the snapshot already contains 97B.2B and all three payment migrations, including the review correction. **Choose one installation path.**
-
-```bash
-# Preferred empty install. The migration check below fails before restore on source drift.
-cd "$R"
-node <<'JS'
-const fs=require('node:fs');
-const schema=fs.readFileSync('database/schema.sql','utf8');
-let pos=-1;
-for (const f of ['20261224_ticket_97b3b_payments.sql','20261225_ticket_97b3b_review.sql','20261226_ticket_97b3c_oxxo_terminal_failure.sql']) {
-  const sql=fs.readFileSync('database/migrations/'+f,'utf8');
-  const i=schema.indexOf(sql);
-  if (i<=pos || i!==schema.lastIndexOf(sql)) throw Error(f);
-  pos=i;
+test "$(docker context show)" = desktop-linux
+export DOCKER_CONTEXT=desktop-linux
+DB_CONTAINER=$(cat "$R/db.id")
+RUN97=${R##*/}
+test "$(docker inspect --format '{{.Id}}' wa97c_db)" = "$DB_CONTAINER"
+test "$(docker inspect --format '{{index .Config.Labels "dietavity.wa97c.run"}}' "$DB_CONTAINER")" = "$RUN97"
+test "$(docker network inspect --format '{{.Id}}' wa97c_net)" = "$(cat "$R/network.id")"
+test "$(docker network inspect wa97c_net --format '{{.Internal}}')" = true
+test "$(docker network inspect wa97c_net --format '{{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}')" = isolated
+test -z "$(docker port "$DB_CONTAINER")"
+test "$(docker inspect --format '{{len .NetworkSettings.Networks}}' "$DB_CONTAINER")" = 1
+PGHOST=127.0.0.1 PGPORT=55432 PGUSER=supabase_admin PGDATABASE=wa97c_sandbox
+db97() {
+  docker --context desktop-linux exec "$1" -e PGREQUIREAUTH=scram-sha-256 "$DB_CONTAINER" \
+    psql -X -w -v ON_ERROR_STOP=1 -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE" "${@:2}"
 }
-JS
-psql -X -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS btree_gist;'
-psql -X -v ON_ERROR_STOP=1 -q -f database/schema.sql > "$R/restore.log" 2>&1
-psql -X -v ON_ERROR_STOP=1 <<'SQL'
-BEGIN READ ONLY;
-SELECT current_database(), public.commercial_episode_feature_enabled() AS commercial_enabled,
-       coalesce(current_setting('app.wa_test_payments',true),'off') AS test_payments,
-       (SELECT count(*) FROM public.wa_checkout_attempts) AS attempts,
-       (SELECT count(*) FROM public.messages) AS messages,
-       (SELECT count(*) FROM public.commercial_entitlements) AS grants,
-       to_regprocedure('public.reserve_wa_checkout(uuid,text,text)') IS NOT NULL AS reservation,
-       to_regprocedure('public.owner_wa_refund(uuid,uuid)') IS NOT NULL AS owner_refund;
-COMMIT;
-SQL
+db97 -i -f - < "$R/evidence.sql"
 ```
-
-Require `wa97c_sandbox | f | off | 0 | 0 | 0 | t | t`. Stop the first stage here. For database-only cleanup, run the guarded Supabase stop in section D without the n8n steps. Leave gates off and preserve only the redacted restore check.
-
-For a **different fresh clone** of the reviewed schema-only 97B.2B baseline, first verify `public.messages`, `public.users`, `public.conversation_commercial_access`, `public.commercial_entitlements`, proactive suppressions and `public.read_conversation_commercial_episode(text,uuid)` exist and `to_regclass('public.wa_checkout_attempts') IS NULL`. Only in this alternative path use:
-
-```bash
-psql -X -v ON_ERROR_STOP=1 -f database/migrations/20261224_ticket_97b3b_payments.sql
-psql -X -v ON_ERROR_STOP=1 -f database/migrations/20261225_ticket_97b3b_review.sql
-psql -X -v ON_ERROR_STOP=1 -f database/migrations/20261226_ticket_97b3c_oxxo_terminal_failure.sql
-```
-
-Never replay these on the restored snapshot. The terminal-failure migration follows the review migration and precedes workflow import. The second migration replaces the claim signature, changes the initial CTA, and adds recovery and paging. Discard a partial restore. The minimal commercial test fixture omits legacy tables and is insufficient for end-to-end qualification.
 
 ### Isolated n8n 2.50.12
 
-Use the operator-approved digest for this exact build. The old Ticket 96B template documents the isolation pattern but pins a different runtime. Start with an empty n8n home and separate internal SQLite store. Use the sandbox-only public HTTPS origin backed by the existing path-restricted reverse proxy. Keep editor access private. Expose only the registered webhook paths, preserve original bytes and signature headers, disable request logging and authenticate Twilio callbacks. Never expose the editor, REST API, test paths or database to the tunnel.
+The database-only checkpoint ends before this section. Resume only after separate review of a fresh editor network named `wa97c_editor_net` with sandbox-only outbound controls. The operator must first confirm the name is unused and provision that bridge with the run label under the approved network policy. Hold here if it is missing or unverified. Keep the DB exclusively on the internal bridge. The editor joins both bridges and publishes only its loopback UI. Require a locally cached operator-approved digest for this exact build. The old Ticket 96B template documents the isolation pattern but pins a different runtime. Start with an empty n8n home and separate internal SQLite store. Use the sandbox-only public HTTPS origin backed by the existing path-restricted reverse proxy. Keep editor access private. Expose only the registered webhook paths, preserve original bytes and signature headers, disable request logging and authenticate Twilio callbacks. Never expose the editor, REST API, test paths or database to the tunnel.
 
 ```bash
 cd "$R"
@@ -394,13 +390,21 @@ read -rp 'Dedicated sandbox DNS name (no scheme): ' HOST97
 read -rp 'Reviewed n8n image digest (sha256:...): ' DIGEST97
 [[ $DIGEST97 =~ ^sha256:[a-f0-9]{64}$ ]]
 IMG97="docker.n8n.io/n8nio/n8n:2.50.12@$DIGEST97"
-docker pull "$IMG97"
-docker network create wa97c_net
-docker network connect --alias wa97c-db wa97c_net "$DB_CONTAINER"
-docker volume create wa97c_editor
+# Separate approval for this later stage includes a reviewed private egress route.
+test "$(docker network inspect wa97c_editor_net --format '{{index .Labels "dietavity.wa97c.run"}}')" = "$RUN97"
+test "$(docker network inspect wa97c_editor_net --format '{{len .Containers}}')" = 0
+docker network inspect wa97c_editor_net --format '{{.Id}}' > "$R/editor-network.id"
+docker image inspect "$IMG97" --format '{{.Id}}'
+test "$(docker network inspect wa97c_net --format '{{.Id}}')" = "$(cat "$R/network.id")"
+test "$(docker network inspect wa97c_net --format '{{len .Containers}}')" = 1
+test "$(docker inspect "$DB_CONTAINER" --format '{{.State.Running}}')" = true
+test -z "$(docker ps -aq --filter 'name=^/wa97c_engine$')"
+test -z "$(docker volume ls -q --filter 'name=^wa97c_editor$')"
+docker volume create --label "dietavity.wa97c.run=$RUN97" wa97c_editor
+test "$(docker volume inspect wa97c_editor --format '{{index .Labels "dietavity.wa97c.run"}}')" = "$RUN97"
 openssl rand -hex 32 > "$R/key"
 printf 'N8N_ENCRYPTION_KEY=%s\n' "$(cat "$R/key")" > "$R/runtime.env"
-docker run -d --name wa97c_engine --network wa97c_net --env-file "$R/runtime.env" \
+docker run --pull=never -d --name wa97c_engine --label "dietavity.wa97c.run=$RUN97" --network "$(cat "$R/editor-network.id")" --env-file "$R/runtime.env" \
   -p 127.0.0.1:15678:5678 -v wa97c_editor:/home/node/.n8n \
   -e N8N_HOST="$HOST97" -e N8N_PROTOCOL=https -e WEBHOOK_URL="https://$HOST97/" \
   -e N8N_PROXY_HOPS=1 -e GENERIC_TIMEZONE=America/Mexico_City \
@@ -408,7 +412,14 @@ docker run -d --name wa97c_engine --network wa97c_net --env-file "$R/runtime.env
   -e EXECUTIONS_DATA_SAVE_ON_SUCCESS=none -e EXECUTIONS_DATA_SAVE_ON_ERROR=none \
   -e EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS=false -e EXECUTIONS_DATA_SAVE_ON_PROGRESS=false \
   "$IMG97"
-docker exec wa97c_engine n8n --version
+ENGINE97=$(docker inspect --format '{{.Id}}' wa97c_engine)
+test "$(docker inspect --format '{{index .Config.Labels "dietavity.wa97c.run"}}' "$ENGINE97")" = "$RUN97"
+docker network connect "$(cat "$R/network.id")" "$ENGINE97"
+test "$(docker network inspect wa97c_net --format '{{len .Containers}}')" = 2
+test "$(docker inspect --format '{{len .NetworkSettings.Networks}}' "$DB_CONTAINER")" = 1
+test -z "$(docker port "$DB_CONTAINER")"
+test "$(docker port "$ENGINE97" 5678/tcp)" = 127.0.0.1:15678
+docker exec "$ENGINE97" n8n --version
 curl -fsS --retry 12 --retry-connrefused --retry-delay 3 http://127.0.0.1:15678/healthz
 ```
 
@@ -426,7 +437,7 @@ Run the [catalog preflight](#1--verify-the-offer-in-the-catalog) again in this d
 3. Configure database-scoped roles only in this scratch cluster. At the password prompts use different vault-generated one-run values. Put no secrets in the workflow, history or the transcript. The worker receives only the service RPCs. The Sales clone needs the reviewed sandbox Sales DB role and private V4 dependencies, separate from the worker. Use the dedicated Supabase service role's backend permissions on this empty cluster only. Only the disposable function owner can attest refunds. Keep the worker on a direct connection, with no transaction pooler stripping settings.
 
 ```bash
-psql -X -v ON_ERROR_STOP=1 -v price="$PRICE97" -v product="$PRODUCT97" -v dest="$SUCCESS97" <<'SQL'
+db97 -i -v price="$PRICE97" -v product="$PRODUCT97" -v dest="$SUCCESS97" <<'SQL'
 DO $$ BEGIN
   IF current_database()<>'wa97c_sandbox' OR EXISTS (SELECT 1 FROM public.wa_checkout_attempts)
     THEN RAISE EXCEPTION 'not an empty qualification database'; END IF;
@@ -444,9 +455,9 @@ ALTER DATABASE wa97c_sandbox SET app.wa_test_product TO :'product';
 ALTER DATABASE wa97c_sandbox SET app.wa_test_success_url TO :'dest';
 ALTER DATABASE wa97c_sandbox SET app.wa_test_payments TO 'off';
 ALTER DATABASE wa97c_sandbox SET app.dietavity_commercial_episode_enabled TO 'off';
-\password wa97c_worker
-\password wa97c_sales
 SQL
+db97 -it -c '\password wa97c_worker'
+db97 -it -c '\password wa97c_sales'
 ```
 
 Reconnect. Check both n8n roles with a temporary **read-only** Postgres query in the editor. Require the expected role, database, catalog values (compare privately), both flags off, and `false` for all three privileges. A role with Supabase default grants to the attempt table or the refund functions is a blocker.
@@ -464,9 +475,9 @@ SELECT current_user,current_database(),current_setting('app.dietavity_commercial
 
 ### Isolation handoff
 
-Check the container list and `docker network inspect wa97c_net`. The two members must be the fresh DB and editor. Only the private V4 route and dedicated TLS proxy may be added by separate infrastructure review. Keep the sandbox sender, account and tester in a sealed recipient register. Start with provider outbound egress denied. Map the existing proxy's disposable hostname to loopback 15678 and a fresh private success route. The sandbox callback success URL should return a static receipt-in-progress page. It must never allocate access, accept a customer ID or route to the historical site.
+Check the container list and `docker network inspect wa97c_net`. The two members must be the fresh DB and editor. Keep the private V4 route and dedicated TLS proxy on the separately reviewed editor side. Require exactly one editor-side member and verify the DB has only its original internal network. Keep the sandbox sender, account and tester in a sealed recipient register. Start with provider outbound egress denied. Map the existing proxy's disposable hostname to loopback 15678 and a fresh private success route. The sandbox callback success URL should return a static receipt-in-progress page. It must never allocate access, accept a customer ID or route to the historical site.
 
-This local database-only Supabase start supplies PostgreSQL rather than a running REST stack. For Sales paths that use Supabase HTTP, require the existing isolated PostgREST/private V4 services explicitly connected to **this same** restored DB with fresh keys. Verify a sandbox-only, non-sensitive probe from both before admitting ingress. Do not point the API at the CLI default database. If the reviewed sandbox services are unavailable, stop the affected E2E cases. A successful worker import does not qualify Sales ingress.
+The standalone Supabase Postgres container supplies PostgreSQL rather than a running REST stack. For Sales paths that use Supabase HTTP, require the existing isolated PostgREST/private V4 services explicitly connected to **this same** restored DB with fresh keys. Verify a sandbox-only, non-sensitive probe from both before admitting ingress. Do not point the API at any CLI default database. If the reviewed sandbox services are unavailable, stop the affected E2E cases. A successful worker import does not qualify Sales ingress.
 
 Worker SQL needs the five granted routines; the sales role separately needs `reserve_wa_checkout`, access reads, the canonical claim and finalize routines and the existing Sales ledger permissions. Check effective access with `has_function_privilege` using each n8n login. If Sales cannot read the reviewed access state or execute the reservations, resolve that as a sandbox binding discrepancy. Never substitute a global superuser. Ensure actual n8n execution settings match the credential probes. Stored credentials in this editor must all be new and disposable.
 
@@ -497,7 +508,7 @@ JS
 
 **Binding sequence**
 
-1. Bind only the disposable credentials below. In **Credentials** create them anew. PostgreSQL host is `wa97c-db`, port `5432`, database `wa97c_sandbox`. Require a private Docker network, direct connections and TLS where configured. Never grant the worker administrator, role-switching, customer table or owner refund access. Test both connections after reconnecting. No default credential selection, imported IDs, fallback error destinations or manual retries.
+1. Bind only the disposable credentials below. In **Credentials** create them anew. PostgreSQL host is `wa97c-db`, port `55432`, database `wa97c_sandbox`. Require a private Docker network, direct connections and TLS where configured. Never grant the worker administrator, role-switching, customer table or owner refund access. Test both connections after reconnecting. No default credential selection, imported IDs, fallback error destinations or manual retries.
 2. Import **Dietavity Stripe Checkout Sandbox** first. Keep unpublished. Use the sandbox PostgreSQL/Supabase, Twilio and Stripe bindings if needed for an independently isolated historical test. Disconnect the manual creation and legacy fulfillment branches. Check the negative-control credential (the old POST references `STRIPE_TEST_API_KEY`) and the legacy Price in [Ticket 24A](TICKET-24A-STRIPE-SANDBOX.md). Leave that POST disconnected. Never map its historical Price to the 90-day item.
 3. Import **Dietavity Sales Engine (Ticket 10)** second. Bind the isolated Sales role and dedicated sandbox Supabase, Twilio, Stripe, model and private header credentials as applicable. Replace every private address, sender, hard-coded API URL, error destination, fallback and account reference in the copy. Use a sandbox-only private V4 instance with the matching 97B.2B contract and synthetic data. Check both normal and recovery URLs. Remove unused triggers and their connections in the working copy. Keep the Stripe, program, cancellation, reminder, scheduling and setup branches unreachable. Retain a separate inactive copy for legacy event tests. Never route to a production backend, legacy Price, setup service or a second model classifier. Confirm **Read V4 Commercial Episode Access** receives the session, user or null, inbound UUID and current execution owner, and calls `reserve_wa_checkout` before generation.
 4. Import **Dietavity WhatsApp Payments (Ticket 97B.3B)** last. Bind every Postgres node to `wa97c_worker`, **Stripe Sandbox Wake**, **Create Checkout**, **Read Checkout**, **Read Success Events** to the same sandbox Stripe account, and **Send Notice** to the isolated Twilio credential. Check linked-item expressions, both schedule triggers, HTTP timeout 20 seconds, expanded lines on create and retrieve, event cursor and no automatic send retry. Keep execution and manual payload saving off. Verify the endpoint API version copied from **Stripe Sandbox Wake** is accepted by the sandbox. No silent version changes.
@@ -568,7 +579,7 @@ probe97() {
   [[ $code == "$expected"* ]]
 }
 for variant in missing bad altered stale valid; do probe97 "$variant"; done
-docker restart wa97c_engine
+docker restart "$ENGINE97"
 curl -fsS --retry 12 --retry-connrefused --retry-delay 3 http://127.0.0.1:15678/healthz
 for variant in missing bad altered stale valid; do probe97 "$variant"; done
 unset SIGN97
@@ -588,16 +599,16 @@ For a subsequently approved case, qualify the worker first, then publish only th
 
 Capture UTC timestamps at request, reservation, provider acceptance, settlement, activation, confirmation and revocation. Assign each case a private alias and record the eight-character local attempt tag separately. Track Stripe mode, linked account, enabled payment methods, unit amount and Checkout status directly in Workbench. Use the [local time and signature behavior of Stripe webhooks](https://docs.stripe.com/webhooks/signature) when investigating drift. A provider request log may include a Checkout URL even in test mode. Inspect it only inside the private console.
 
-Keep the [read-only SQL](TICKET-97B3C-EVIDENCE.sql) copied during A1 alongside the pinned export. If using a standalone review packet, set REPO to the pinned local repository and supply the companion SQL from the packet to the copy step. It executes in one read-only repeatable snapshot. It emits short attempt tags, flags, counts and UTC timestamps. It never calls a claim, wake, dispatch, reservation or refund routine. Use the same direct observer connection throughout, outside pooled n8n sessions. Check expected counts explicitly. An empty ledger after a successful payment is a failure even if no exception rows appear.
+Keep the [read-only SQL](TICKET-97B3C-EVIDENCE.sql) copied during A1 alongside the pinned export. It executes in one read-only repeatable snapshot. It emits short attempt tags, flags, counts and UTC timestamps. It never calls a claim, wake, dispatch, reservation or refund routine. Use the same direct observer connection throughout, outside pooled n8n sessions. Check expected counts explicitly. An empty ledger after a successful payment is a failure even if no exception rows appear.
 
 ```bash
 evidence97() {
   [[ $1 =~ ^[A-Za-z0-9_-]+$ && $PGDATABASE == wa97c_sandbox && $PGHOST == 127.0.0.1 && $PGPORT == 55432 ]] || return 1
-  PGOPTIONS='-c default_transaction_read_only=on' psql -X -v ON_ERROR_STOP=1 -f "$R/evidence.sql" > "$R/$1.txt"
+  db97 -i -c 'SET default_transaction_read_only=on' -f - < "$R/evidence.sql" > "$R/$1.txt"
 }
 legacy97() {
   [[ $1 =~ ^[A-Za-z0-9_-]+$ && $PGDATABASE == wa97c_sandbox && $PGHOST == 127.0.0.1 && $PGPORT == 55432 ]] || return 1
-  psql -XqAt -v ON_ERROR_STOP=1 > "$R/$1.legacy" <<'SQL'
+  db97 -i -qAt > "$R/$1.legacy" <<'SQL'
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SELECT 'purchases', count(*),bit_xor(hashtextextended(ctid::text||xmin::text,17)) FROM public.purchases
 UNION ALL SELECT 'programs',count(*),bit_xor(hashtextextended(ctid::text||xmin::text,17)) FROM public.programs
@@ -697,7 +708,7 @@ Use Stripe-hosted sandbox Checkout from the delivered message. Verify the sandbo
 | R1 · Full card refund | After sandbox approval, owner issues a full 49900 refund against the exact sandbox charge in Stripe, waits for `succeeded`, then queues owner verification below. Require method, currency, original charge, full refund evidence and atomic revocation. Replay the request and compare both timestamps and grant counts. No partial or dispute decision. |
 | R2 · Completed external OXXO refund | [OXXO has no standard Stripe refund path](https://docs.stripe.com/payments/oxxo). Use an approved external **simulated** settlement process with named owner confirmation of completion. Only then pass the unique opaque receipt UUID below. A request, screenshots or a generated placeholder are insufficient. Require atomic revocation and stable replay. A different UUID on replay must fail closed. Mark blocked if an approved external test attestation is unavailable. Never request, transmit or store bank details. |
 
-**Separate owner actions for later sandbox authorization only.** The owner uses the isolated migration owner connection. The following are controlled mutations, outside the read-only evidence file. Run the applicable call only, with the approved test attempt. Never run either to make an assertion pass. Set the input in a fresh private psql session using `\prompt 'Verified sandbox attempt UUID: ' aid` after independently verifying the payment, method and sandbox account.
+**Separate owner actions for later sandbox authorization only.** The owner uses `db97 -it` for the isolated migration owner connection. The following are controlled mutations, outside the read-only evidence file. Run the applicable call only, with the approved test attempt. Never run either to make an assertion pass. Set the input in a fresh private psql session using `\prompt 'Verified sandbox attempt UUID: ' aid` after independently verifying the payment, method and sandbox account.
 
 ```sql
 -- Card only. Queues an authenticated GET; the Stripe refund must already exist.
@@ -763,29 +774,6 @@ Stop immediately on any account mismatch, unexpected checkout or send, unauthori
 
 Close remaining open sandbox Sessions through the approved Stripe sandbox controls. A voucher remains a potential payment after Checkout completes. Preserve the isolated worker state securely until delayed outcomes are resolved or responsibility is formally handed off. Archive only run-created test Prices, then their Product. Retain only approved opaque refund references. Leave the Twilio Sandbox from the tester device and remove only that test registration. Revoke the run-specific credentials, remove only this run's TLS path mappings and dispose of the browser profile. Existing shared infrastructure and pre-existing sandbox catalog entries stay with their owners.
 
-Copy the reviewed redacted results out of the disposable directory first. After fixture identity, inventory, webhook cleanup and evidence sign-off are verified, run in the same clean local shell. If a previous stage was never run, skip only its absent resources. Remove the single indicated Supabase project. Never use global pruning or stop-all.
-
-```bash
-cd "$R"
-test "$PWD" = "$R" && test -f "$R/pg/supabase/config.toml"
-grep -Fx 'project_id = "wa97c"' "$R/pg/supabase/config.toml"
-test "$(docker context inspect --format '{{.Endpoints.docker.Host}}')" = 'unix:///var/run/docker.sock'
-test "$(docker inspect wa97c_engine --format '{{.Config.Image}}')" = "$IMG97"
-docker rm -f wa97c_engine
-docker volume rm wa97c_editor
-docker network disconnect wa97c_net "$DB_CONTAINER"
-docker network rm wa97c_net
-(cd "$R/pg" && supabase stop --project-id wa97c --no-backup)
-test -z "$(docker ps -aq --filter name=wa97c)"
-test -z "$(docker volume ls -q --filter name=wa97c)"
-unset K97 SIGN97 PGPASSFILE PGHOST PGPORT PGDATABASE PGUSER HOST97 HOOK97 EP97
-cd /
-[[ $R == */wa97c.???????? && -d $R && ! -L $R ]]
-test -n "$R"
-test -f "$R/pg/supabase/config.toml"
-test "$(realpath "$R")" = "$(realpath "$(dirname "$R")")/$(basename "$R")"
-rm -rf -- "$R"
-exit
-```
+**Mac review hold.** Retain the private directory and the run-specific IDs from A1. No teardown is authorized at this checkpoint. The CLI does not own these containers. Avoid project-wide stop commands, cleanup by name, volume pruning and reset operations. A separately approved disposal must compare the pinned local context, recorded full IDs and matching run labels, local volume ownership, mounts and complete network membership with the original inventory. Stop on any mismatch or unexpected attachment. After evidence handoff, retire only that run's confirmed editor and DB by ID, then its verified detached volumes, empty run-owned bridges and private directory. Keep all pre-existing resources, including Ticket 98KD and historical volumes, outside disposal.
 
 Use the approved encrypted evidence store **outside** the temporary root. For each row record the case, UTC start/end, revision, runtime digest, masked account and endpoint aliases, sender/recipient consent check, API version, enabled events, attempt tag, before/after counts, signature response and node-count delta, Stripe outcome, entitlement timestamps, notice state, matched provider result, legacy diff, operator, reviewer and PASS / FAIL / BLOCKED. Include no health details, bodies, phone numbers, URLs carrying state, signatures, API keys, execution payloads, PAN, vouchers, bank details or signing/static data. Destroy any ephemeral logs after redaction. Report any surviving endpoint or assertion mismatch immediately. The final action is independent operator review. No merge, activation decision or live rollout.
