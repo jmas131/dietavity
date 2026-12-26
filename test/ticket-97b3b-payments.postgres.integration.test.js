@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const { project } = require('../scripts/generate-ticket-97b3b-payments');
+const { project, voucherFailure } = require('../scripts/generate-ticket-97b3b-payments');
 
 const url = process.env.WA_DISPOSABLE_DB_URL;
 const migration = name => fs.readFileSync(path.join(__dirname, '../database/migrations', name), 'utf8');
@@ -29,10 +29,11 @@ test('disposable WA90 ledger, entitlement, notice and owner refund transactions'
   require('../test-support/commercial-postgres')(run, migration, 'dietavity_97b3b_test');
   run(migration('20261224_ticket_97b3b_payments.sql'));
   run(migration('20261225_ticket_97b3b_review.sql'));
+  run(migration('20261226_ticket_97b3c_oxxo_terminal_failure.sql'));
   assert.equal(run("SELECT has_function_privilege('service_role','public.owner_wa_refund(uuid,uuid)','execute')"), 'f');
   assert.equal(run("SELECT has_table_privilege('anon','public.wa_checkout_attempts','select')"), 'f');
   const cta = '¿Quieres que te envíe el enlace de pago?';
-  for (const [index,method] of ['card','oxxo'].entries()) {
+  for (const [index,method] of ['card','oxxo','expired'].entries()) {
     const identity = '+52555555555' + index;
     const id = run(`INSERT INTO messages(session_id,direction,body,provider,provider_message_sid,processing_order,processing_owner,processing_lease_until)
       VALUES('${identity}','inbound','Quiero pagar los 90 días','twilio','SM'||repeat('${index}',32),${index + 2},'owner',now()+interval '5 minutes') RETURNING id;`);
@@ -151,6 +152,78 @@ test('disposable WA90 ledger, entitlement, notice and owner refund transactions'
       run(`UPDATE wa_checkout_attempts SET due_at=now() WHERE id='${attempt}'`);
     }
     let check = claim();
+    if (method==='expired') {
+      const intent = 'pi_Expired';
+      session.payment_intent = {id:intent,status:'requires_action',livemode:false,currency:'mxn',
+        metadata:{wa_attempt:attempt,purchase_type:'wa90'},amount_received:0,
+        next_action:{type:'oxxo_display_details'}};
+      assert.equal(record(check,project(session,null,check)),'pending');
+      run(`UPDATE wa_checkout_attempts SET due_at=now() WHERE id='${attempt}'`);
+      check=claim();
+      // Replay the matched O3 pair in a synthetic database clock window.
+      const failedAt = Number(job.since)+270;
+      const pi = { id:intent,livemode:false,amount:49900,currency:'mxn',status:'requires_payment_method',
+        amount_received:0,amount_capturable:0,latest_charge:null,next_action:null,
+        metadata:{wa_attempt:attempt,purchase_type:'wa90'},
+        last_payment_error:{code:'payment_intent_payment_attempt_expired'} };
+      session.payment_intent=pi;
+      const event = (type,object,i) => ({id:'evt_O3'+i,livemode:false,type,created:failedAt,data:{object}});
+      const issued=event('payment_intent.requires_action',{...pi,status:'requires_action',
+        next_action:{type:'oxxo_display_details'}},1);
+      issued.created-=180;
+      const failed=event('payment_intent.payment_failed',pi,2);
+      const asyncFailed=event('checkout.session.async_payment_failed',{...session,payment_intent:intent},3);
+      const history={object:'list',has_more:false,data:[asyncFailed,failed,issued]};
+      const empty={object:'list',has_more:false,data:[]};
+      const expired=project(session,null,check,voucherFailure(session,[history],empty));
+      assert.equal(expired.oxxo_voucher,true);
+      const pending = (patch) => {
+        assert.equal(record(check,{...expired,...patch}),'pending');
+        run(`UPDATE wa_checkout_attempts SET due_at=now() WHERE id='${attempt}'`);
+        check=claim();
+        assert.equal(check.operation,'retrieve');
+      };
+      for (const patch of [
+        {failure_session_event:null},{failure_intent_event:null},{oxxo_voucher:false},
+        {error_code:'card_declined'},{intent_status:'requires_action'},{intent_status:'processing'},
+        {failed_session:'cs_test_other'},{failed_intent:'pi_other'},{intent_live:true},{failure_test:false},
+        {complete_history:false},{zero_exposure:false},{received:1},{conflict:true},{intent_currency:'usd'},
+      ]) pending(patch);
+      record(check,{...expired,intent:'pi_Swapped'},/WA_PAYMENT_INTENT_CHANGED/);
+      const earlier = followup('Quiero pagar los 90 días', 38);
+      assert.equal(run(flags+earlier),'t');
+      check=claim();
+      assert.equal(record(check,expired),'oxxo_expired');
+      assert.equal(run(`SELECT method='oxxo' AND phase='expired' AND link_request IS NULL
+        AND intent_id='${intent}' AND failure_session_event='${asyncFailed.id}' AND failure_intent_event='${failed.id}'
+        AND oxxo_closed_at IS NOT NULL AND activated_at IS NULL AND due_at IS NULL AND lease IS NULL
+        FROM wa_checkout_attempts WHERE id='${attempt}'`),'t');
+      assert.equal(record(check,expired),'stale');
+      assert.equal(run('SELECT count(*) FROM claim_wa_checkout()'),'0');
+      assert.equal(run('SELECT count(*) FROM claim_wa_notice()'),'0');
+      assert.equal(run(`SELECT count(*) FROM commercial_entitlements WHERE session_id='${identity}'`),'0');
+      const replay = () => run(`SELECT public.wake_wa_checkout('${session.id}')`);
+      replay();
+      assert.equal(run(flags+followup('Quiero pagar los 90 días',39)), 'f');
+      assert.equal(record(claim(),expired),'already_expired');
+      assert.equal(run(flags+followup('ok',40)),'f');
+      const fresh=followup('Quiero pagar los 90 días',41);
+      assert.equal(run(flags+fresh),'t');
+      assert.equal(run(flags+fresh),'f');
+      const next=claim();
+      assert.equal(next.operation,'create');
+      assert.notEqual(next.attempt,attempt);
+      replay();
+      const late=claim();
+      assert.equal(late.checkout,session.id);
+      assert.equal(record(late,{...expired,payment_status:'paid',intent_status:'succeeded',received:49900}),'conflict');
+      assert.equal(record(late,expired),'stale');
+      assert.equal(run(`SELECT phase FROM wa_checkout_attempts WHERE id='${next.attempt}'`),'review');
+      assert.equal(run(flags+followup('Quiero pagar los 90 días',42)),'f');
+      assert.equal(run(`SELECT count(*) FROM commercial_entitlements WHERE session_id='${identity}'`),'0');
+      assert.equal(run('SELECT count(*) FROM claim_wa_notice()'),'0');
+      continue;
+    }
     const intent = 'pi_' + index;
     const charge = { id:'ch_'+index, payment_intent:intent, livemode:false, status:'succeeded',
       amount_captured:49900, currency:'mxn', disputed:false, amount_refunded:0, payment_method_details:{type:method} };
@@ -178,6 +251,11 @@ test('disposable WA90 ledger, entitlement, notice and owner refund transactions'
     assert.equal(run(`SELECT count(*) FROM commercial_entitlements WHERE session_id='${identity}'`), '0');
     run('DROP TRIGGER reject_activation ON wa_checkout_attempts; DROP FUNCTION public.reject_activation()');
     assert.equal(record(check,paid),'activated');
+    if (method==='oxxo') {
+      // O2: asynchronous success arrived one second after the PI succeeded.
+      run(`SELECT public.wake_wa_checkout('${session.id}'); SELECT public.wake_wa_checkout('${session.id}')`);
+      assert.equal(run('SELECT count(*) FROM public.claim_wa_checkout()'),'0');
+    }
     assert.equal(record(check,paid),'stale');
     assert.equal(run(`SELECT count(*) FROM commercial_entitlements g JOIN wa_checkout_attempts a
       ON g.source_reference='wa90:'||a.id WHERE a.id='${attempt}' AND g.starts_at=a.activated_at

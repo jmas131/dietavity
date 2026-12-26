@@ -32,9 +32,48 @@ function patchSales(w) {
   return w;
 }
 
-// The only event used as payment evidence comes from an authenticated Stripe
-// Events API read. Never forward customer details or the full provider object.
-function project(session, events, job) {
+// Payment evidence comes from authenticated Stripe API reads.
+// Never forward customer details or the full provider object.
+// A voucher may fail before the first poll. Establish its original method
+// from Stripe history even if next_action has already disappeared.
+function voucherFailure(session, pages, charges) {
+  const pi = session.payment_intent;
+  const attempt = session.metadata?.wa_attempt;
+  const history = pages.flatMap(page => page.data);
+  const match = (event, id) => event.livemode === false && event.data.object.livemode === false
+    && event.data.object.id === id && event.data.object.metadata?.wa_attempt === attempt;
+  const relevant = history.filter(event => [session.id, pi.id].includes(event.data?.object?.id));
+  const issued = relevant.find(event => event.type === 'payment_intent.requires_action'
+    && match(event, pi.id) && event.data.object.status === 'requires_action'
+    && event.data.object.next_action?.type === 'oxxo_display_details');
+  const failed = relevant.find(event => event.type === 'payment_intent.payment_failed'
+    && match(event, pi.id) && event.data.object.status === 'requires_payment_method'
+    && event.data.object.amount_received === 0
+    && event.data.object.last_payment_error?.code === 'payment_intent_payment_attempt_expired');
+  const expired = relevant.find(event => event.type === 'checkout.session.async_payment_failed'
+    && match(event, session.id) && event.data.object.payment_intent === pi.id
+    && event.data.object.status === 'complete' && event.data.object.payment_status === 'unpaid');
+  // O3 included processing before both failures. Later processing or any
+  // success invalidates the negative proof, regardless of delivery order.
+  const conflict = relevant.some(event => ['payment_intent.succeeded', 'payment_intent.processing',
+    'payment_intent.amount_capturable_updated', 'checkout.session.async_payment_succeeded'].includes(event.type)
+    && (event.type !== 'payment_intent.processing' || event.created > failed?.created));
+  return {
+    oxxo_voucher: !!issued && Number.isSafeInteger(issued.created)
+      && issued.created <= failed?.created && issued.created <= expired?.created,
+    failure_test: !!failed && !!expired && failed.livemode === false && expired.livemode === false,
+    failure_session_event: expired?.id, failed_session: expired?.data.object.id, session_failed_at: expired?.created,
+    failure_intent_event: failed?.id, failed_intent: failed?.data.object.id, intent_failed_at: failed?.created,
+    complete_history: pages.length > 0 && pages.at(-1).has_more === false && pages.every((page, i) =>
+      page.object === 'list' && page.has_more === (i < pages.length - 1)),
+    conflict,
+    zero_exposure: pi.next_action === null && pi.amount === 49900 && pi.amount_received === 0
+      && pi.amount_capturable === 0 && pi.latest_charge === null && pi.metadata?.purchase_type === 'wa90'
+      && charges?.object === 'list' && charges.has_more === false && charges.data?.length === 0,
+  };
+}
+
+function project(session, events, job, failure) {
   const pi = session.payment_intent || {};
   const charge = pi.latest_charge || {};
   const lines = session.line_items;
@@ -44,6 +83,9 @@ function project(session, events, job) {
   const last = events?.data?.at(-1);
   const refund = charge.refunds?.data?.find(r => r.status === 'succeeded' && r.charge === charge.id);
   return {
+    ...failure,
+    error_code: pi.last_payment_error?.code,
+    voucher_present: pi.status === 'requires_action' && pi.next_action?.type === 'oxxo_display_details',
     attempt_id: job.attempt, token: job.token,
     id: session.id, reference: session.client_reference_id, livemode: session.livemode,
     mode: session.mode, status: session.status, payment_status: session.payment_status,
@@ -126,7 +168,35 @@ function build(w) {
   branch('Needs Success Time', "={{ $json.payment_status === 'paid' && $json.payment_intent?.latest_charge?.amount_refunded === 0 }}", 960, 130);
   http('Read Success Events', "events?type=payment_intent.succeeded&limit=100&created[gte]={{ $('Claim Attempt').item.json.since }}{{ $('Claim Attempt').item.json.after_event ? '&starting_after=' + encodeURIComponent($('Claim Attempt').item.json.after_event) : '' }}", 1200, 40);
   connect('Read Checkout', 'Needs Success Time');
-  connect('Needs Success Time', 'Read Success Events', 'Project Session');
+  connect('Needs Success Time', 'Read Success Events', 'Check Voucher Failure');
+  branch('Check Voucher Failure', "={{ $json.status === 'complete' && $json.payment_status === 'unpaid' && $json.payment_intent?.status === 'requires_payment_method' && $json.payment_intent.last_payment_error?.code === 'payment_intent_payment_attempt_expired' }}", 1200, 300);
+  connect('Check Voucher Failure', 'Read Intent Charges', 'Project Session');
+  http('Read Intent Charges', 'charges?limit=100&payment_intent={{ encodeURIComponent($json.payment_intent.id) }}', 1440, 320);
+  connect('Read Intent Charges', 'Read Voucher History');
+  const types = ['payment_intent.requires_action', 'payment_intent.payment_failed', 'payment_intent.processing',
+    'payment_intent.succeeded', 'payment_intent.amount_capturable_updated',
+    'checkout.session.async_payment_failed', 'checkout.session.async_payment_succeeded'];
+  const history = 'events?limit=100&' + types.map((type, index) => 'types[' + index + ']=' + type).join('&')
+    + "&created[gte]={{ $('Claim Attempt').item.json.since }}";
+  http('Read Voucher History', history, 1680, 320, {
+    options: { timeout: 20000, pagination: { pagination: {
+      paginationMode: 'responseContainsNextURL',
+      nextURL: '=https://api.stripe.com/v1/' + history + '&starting_after={{ encodeURIComponent($response.body.data.at(-1)?.id || "") }}',
+      paginationCompleteWhen: 'other', completeExpression: '={{ $response.body.has_more !== true }}',
+      limitPagesFetched: true, maxRequests: 10, requestInterval: 250,
+    } } },
+  });
+  connect('Read Voucher History', 'Project Voucher Failure');
+  const failureCode = [
+    'const project = ' + project.toString() + ';',
+    'const voucherFailure = ' + voucherFailure.toString() + ';',
+    "const job = $('Claim Attempt').first().json;",
+    "const session = $('Read Checkout').first().json;",
+    "const evidence = voucherFailure(session, $input.all().map(item => item.json), $('Read Intent Charges').first().json);",
+    'return [{json: project(session, null, job, evidence)}];',
+  ].join('\n');
+  add('Project Voucher Failure', 'code', 2, { jsCode: failureCode }, 1920, 320);
+  connect('Project Voucher Failure', 'Commit Stripe Evidence');
   connect('Read Success Events', 'Project Payment');
   connect('Create Checkout', 'Project Session');
   const source = 'const project = ' + project.toString() + ";\nconst job = $('Claim Attempt').item.json;\n";
@@ -175,4 +245,4 @@ if (require.main === module) {
   updateArtifact('Dietavity Stripe Checkout Sandbox', isolateLegacy);
   write(worker, JSON.stringify(build(w), null, 2) + '\n');
 }
-module.exports = { project, build, patchSales };
+module.exports = { voucherFailure, project, build, patchSales };

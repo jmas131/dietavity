@@ -1,10 +1,10 @@
 # Ticket 97B.3C · Stripe and WhatsApp sandbox qualification
 
-**Operator review copy · HOLD · PR #32 · application revision `1c80b11e09f3b448085445f219137f5c26db0389`**
+**Operator review copy · HOLD · PR #32 · original application checkpoint `1c80b11e09f3b448085445f219137f5c26db0389`**
 
-**Launch is blocked on OXXO repurchase.** If Stripe still reports a completed, unpaid Checkout after terminal voucher failure, the worker keeps it in `waiting`, then puts it in `review`. Both states exclude another purchase. [Test O4](#o4--required-repurchase-proof) is the release criterion. A passing card expiry case or an operator clearing a row cannot satisfy it.
+**Launch remains blocked pending O4.** The operator observed terminal voucher expiry with a complete, unpaid Checkout Session. The draft now checks authenticated evidence for that state. A provider-only observation cannot establish that the application releases the correct reservation or handles late settlement. Require independent review and [O4](#o4--required-repurchase-proof) in the isolated integrated sandbox.
 
-For local preparation, run **A1** through its first stop. For Stripe evidence, use **OXXO first** below after sandbox authorization. A later independently approved provider sandbox can produce the necessary evidence while the application remains off.
+The provider-only O2 and O3 observations are recorded below. Validate their evidence against the candidate API version before any separately authorized integrated test. Keep enforcement off throughout preparation.
 
 This is a plan for a named sandbox operator and an independent observer. Preparation ends with both gates off, all imports unpublished, and no provider mutations. The boxes below describe a **later, separately authorized** operator exercise. This document grants no permission to create resources, register endpoints, send messages, enable enforcement, merge or deploy. Record `BLOCKED` for any missing prerequisite. No production action belongs in this exercise. Stage A stays local. O1–O3 below form a standalone, separately approved provider-only path that bypasses no application checks because it never calls the application. No commercial activation is needed to study the provider states.
 
@@ -20,6 +20,19 @@ This is a plan for a named sandbox operator and an independent observer. Prepara
 ## OXXO first · collect provider evidence with enforcement off
 
 **Run this before transport qualification or application checkout.** This is a separate, operator-authorized **Stripe-only experiment**. It can start after catalog review with no database, n8n, model, webhook endpoint, Twilio account or commercial flags enabled. It does not require a customer attempt or a migration. The empty account must have no historical listeners. Verify sandbox identity in both Dashboard and API. If uncertain, stop and keep the experiment unrun. Use only the sandbox Dashboard and a separately approved sandbox operator key. Do not send a link through WhatsApp. Record as provider-only evidence, never as an application pass.
+
+### Redacted provider observations · 26 December 2026
+
+The operator ran two independent Stripe sandbox Checkout tests. These are provider observations. They contain no real identifiers and do not establish integrated application qualification.
+
+| Read or event | O3 · delayed voucher expiry | O2 · delayed payment |
+|---|---|---|
+| Issued voucher | Session `complete/unpaid`, intent `requires_action`, action `oxxo_display_details`, received 0 | Same outstanding state on an independent Session and intent |
+| Current Session and intent | `complete/unpaid`, `requires_payment_method`, null next action, `payment_intent_payment_attempt_expired` | `complete/paid`, `succeeded`, null next action |
+| Funds | Received 0, zero charges, zero captured | Received and captured 49900 MXN minor units, succeeded OXXO charge, refunded 0, undisputed |
+| Matched provider events (UTC) | Both `payment_intent.payment_failed` and `checkout.session.async_payment_failed` at 17:09:12 | `payment_intent.succeeded` at 17:23:03 and `checkout.session.async_payment_succeeded` at 17:23:04 |
+
+O3 also included `checkout.session.completed`, `payment_intent.requires_action` and `payment_intent.processing`. Intermediate processing can precede expiry. The O2 success timestamp must come from the intent success event. The operator supplied the states and event types. Verify actual Event snapshot fields, the current error code location, metadata, payment method evidence and zero-exposure fields at the configured API version before relying on the generated workflow.
 
 ### 1 · Verify the offer in the catalog
 
@@ -282,11 +295,14 @@ Use a new shell in the isolated VM. Check that the Docker context is local and d
 set -euo pipefail
 set +x
 umask 077
-PIN=1c80b11e09f3b448085445f219137f5c26db0389
+BASE97=1c80b11e09f3b448085445f219137f5c26db0389
+read -rp 'Independent reviewer-approved correction commit (40 hex): ' PIN
+[[ $PIN =~ ^[0-9a-f]{40}$ && $PIN != "$BASE97" ]]
+git merge-base --is-ancestor "$BASE97" "$PIN"
 REPO=$(git rev-parse --show-toplevel)
 R=$(mktemp -d "${TMPDIR:-/tmp}/wa97c.XXXXXXXX")
 cd "$R"
-cp "$REPO/docs/TICKET-97B3C-EVIDENCE.sql" "$R/evidence.sql"
+git -C "$REPO" show "$PIN:docs/TICKET-97B3C-EVIDENCE.sql" > "$R/evidence.sql"
 export SUPABASE_TELEMETRY_DISABLED=true
 unset PGSSLMODE PGSERVICEFILE PGOPTIONS PGHOSTADDR PGDATABASE PGCLIENTENCODING
 unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
@@ -324,7 +340,7 @@ psql -X -v ON_ERROR_STOP=1 -d postgres -c 'CREATE DATABASE wa97c_sandbox TEMPLAT
 psql -X -v ON_ERROR_STOP=1 -c "SELECT current_database(), current_user, current_setting('server_version'), count(*) FROM pg_tables WHERE schemaname='public';"
 ```
 
-Use only the disposable cluster's bootstrap password from the local operator vault. If it differs, use only this new cluster's local bootstrap credential. The fresh database must report zero public tables. Require a host firewall blocking external access even when Docker publishes on all interfaces. Confirm pg_dump/psql compatibility with `\restrict`, Supabase roles, Vault and extensions. Use [the snapshot restore procedure](SCHEMA-RESTORATION.md). For this exact revision the snapshot already contains 97B.2B and both payment migrations, including the review correction. **Choose one installation path.**
+Use only the disposable cluster's bootstrap password from the local operator vault. If it differs, use only this new cluster's local bootstrap credential. The fresh database must report zero public tables. Require a host firewall blocking external access even when Docker publishes on all interfaces. Confirm pg_dump/psql compatibility with `\restrict`, Supabase roles, Vault and extensions. Use [the snapshot restore procedure](SCHEMA-RESTORATION.md). For this exact revision the snapshot already contains 97B.2B and all three payment migrations, including the review correction. **Choose one installation path.**
 
 ```bash
 # Preferred empty install. The migration check below fails before restore on source drift.
@@ -333,7 +349,7 @@ node <<'JS'
 const fs=require('node:fs');
 const schema=fs.readFileSync('database/schema.sql','utf8');
 let pos=-1;
-for (const f of ['20261224_ticket_97b3b_payments.sql','20261225_ticket_97b3b_review.sql']) {
+for (const f of ['20261224_ticket_97b3b_payments.sql','20261225_ticket_97b3b_review.sql','20261226_ticket_97b3c_oxxo_terminal_failure.sql']) {
   const sql=fs.readFileSync('database/migrations/'+f,'utf8');
   const i=schema.indexOf(sql);
   if (i<=pos || i!==schema.lastIndexOf(sql)) throw Error(f);
@@ -362,9 +378,10 @@ For a **different fresh clone** of the reviewed schema-only 97B.2B baseline, fir
 ```bash
 psql -X -v ON_ERROR_STOP=1 -f database/migrations/20261224_ticket_97b3b_payments.sql
 psql -X -v ON_ERROR_STOP=1 -f database/migrations/20261225_ticket_97b3b_review.sql
+psql -X -v ON_ERROR_STOP=1 -f database/migrations/20261226_ticket_97b3c_oxxo_terminal_failure.sql
 ```
 
-Never replay these on the restored snapshot. The second migration replaces the claim signature, changes the initial CTA, and adds recovery and paging. Discard a partial restore. The minimal commercial test fixture omits legacy tables and is insufficient for end-to-end qualification.
+Never replay these on the restored snapshot. The terminal-failure migration follows the review migration and precedes workflow import. The second migration replaces the claim signature, changes the initial CTA, and adds recovery and paging. Discard a partial restore. The minimal commercial test fixture omits legacy tables and is insufficient for end-to-end qualification.
 
 ### Isolated n8n 2.50.12
 
@@ -697,15 +714,16 @@ Run evidence immediately before and after each refund and once more after replay
 
 ### O4 · Required repurchase proof
 
-**Evidence order.** Complete the paired reads for O1–O3 first. Apply the result to a fresh end-to-end purchase only with the required separate approvals. If enforcement stays off, evaluate the provider states and submit the engineering handoff without attempting another customer purchase. Report O4 as blocked until the actual new purchase passes under the same customer identity.
+**Evidence order.** Use the observed provider pairs and repeat the paired reads for O1–O3 first. Apply the result to a fresh end-to-end purchase only with the required separate approvals. If enforcement stays off, evaluate the provider states and submit the engineering handoff without attempting another customer purchase. Report O4 as blocked until the actual new purchase passes under the same customer identity.
 
-**Current prediction: FAIL after a completed unpaid voucher.** The logic is in [the correction migration](../database/migrations/20261225_ticket_97b3b_review.sql). Run the following without editing state.
+**Pending application proof after O3.** The logic is in [the correction migration](../database/migrations/20261226_ticket_97b3c_oxxo_terminal_failure.sql). Run the following without editing state.
 
 1. Capture the first waiting attempt, the issued Session and intent tags, original voucher deadline, `payment_deadline` and zero new grants. Confirm the first complete/unpaid read established the 21-day deadline. Confirm a fresh explicit order cannot replace a voucher while it remains payable or uncertain.
 2. Wait for Stripe's actual terminal test failure or expiry. Require authoritative confirmation that no funds were received or are still settling. Save redacted Session and intent statuses, charge count, asynchronous failure delivery time and two subsequent scheduled reads. Do not use an expired local URL, an elapsed deadline or a webhook alone as terminal payment evidence.
 3. After the authorized tester starts a fresh conversation, send “Quiero comprar los 90 días por $499 MXN”. Observe at least two worker ticks, then repeat the same inbound SID. Require exactly one new attempt under a different Session and stable new idempotency key, a usable new link and zero access from the old voucher. Pay the new Session once in the sandbox and verify one 90-day grant. Replay the late failure and historical webhook. There must be no double payment exposure or activation.
 4. For a **pass**, require a documented finite upper bound from authoritative terminal failure to renewed purchase eligibility, demonstrated within the agreed observation budget. An inconclusive state remains under reconciliation. The old voucher must be unpayable and a late-success conflict must be safely resolved. Collect the original status, next order result, old/new attempt counts, grants and notice counts. If an operator must delete, expire, clear, override or reassign an attempt, mark **FAIL**.
-5. At this pin `complete/unpaid` sets a non-null `payment_deadline`. The only transition to `expired` requires that field to be null. The unpaid path keeps polling and clears the link request. After 1,800 waiting claims or the deadline the claim routine moves the row to `review`. The unique unresolved-session index and reservation logic still block another attempt in review. There is no supported terminal-voucher release routine. This proves why a six-day or 21-day wait cannot establish repurchase. Preserve the case, open a correction request and stop qualification pending review. Never clear the deadline, spoof an event, clone the identity or manually unlock a pending payment.
+5. Pause the sandbox webhook wake path and let the existing schedule retrieve the failed Session. Inspect the authenticated charge list and Events reads. Expect `oxxo_expired`, zero grants, no confirmation and no automatic replacement. A pre-failure request must be discarded. After a **new** authorized order, expect a new inbound ID, attempt, idempotency key and Checkout. Verify the old grant count stays zero after failure replay. The normal 20-minute reconciliation interval plus queue latency is an observation budget, never an expiry rule.
+6. Require a complete authenticated event scan matching the original OXXO action and both failures with no success, an empty non-truncated charge list, and current zero funds and no next action. Inspect n8n's bounded page continuation on the actual installation. More than ten pages, absent history, an API timeout, incompatible snapshot versions or a missing failure result keep the voucher unresolved. Queue operator review for a retry-limit row. Do not edit the ledger. A webhook for an already closed voucher can wake an authoritative re-read. If it contradicts closure, stop and inspect `late_oxxo_conflict` and any later Sessions before taking further action. A posted or already distributed link requires manual Stripe reconciliation.
 
 ### Redelivery, loss and concurrent recovery
 
@@ -733,7 +751,7 @@ Before the first charge and after every replay run, inspect **Normalize Stripe C
 | Transport | Real signatures, restart, both subscription representations, fallback, async outcomes | Unrun |
 | Card lifecycle | Decline, verified expiry, recovery and approved full revocation | Unrun |
 | OXXO lifecycle | Issuance, failure, expiry, delayed settlement, completed external refund | Unrun |
-| O4 recovery | Same customer can buy again within a bounded period after terminal voucher failure | **Blocked by code inspection** |
+| O4 recovery | Same customer can buy again within a bounded period after terminal voucher failure | **HOLD for integrated O4** |
 | Recovery and privacy | Paging, duplicates, loss, closed window, ambiguity, legacy diff and ledger checks | Unrun |
 | Cleanup | Exact starting endpoint inventory, no surviving local state, observer approval | Unrun |
 

@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { project, build, patchSales } = require('../scripts/generate-ticket-97b3b-payments');
+const { voucherFailure, project, build, patchSales } = require('../scripts/generate-ticket-97b3b-payments');
 const sales = require('../n8n/Dietavity Sales Engine (Ticket 10).json');
 const legacyTest = require('../n8n/Dietavity Stripe Checkout Sandbox.json');
 const worker = require('../n8n/Dietavity WhatsApp Payments (Ticket 97B.3B).json');
@@ -120,8 +120,80 @@ test('link delivery requires a complete one-time test catalog projection on crea
 test('snapshot includes identical backend-only migration', () => {
   const sql = fs.readFileSync('database/migrations/20261224_ticket_97b3b_payments.sql','utf8');
   const review = fs.readFileSync('database/migrations/20261225_ticket_97b3b_review.sql','utf8');
+  const correction = fs.readFileSync('database/migrations/20261226_ticket_97b3c_oxxo_terminal_failure.sql','utf8');
+  assert.doesNotMatch(correction,/public\.(purchases|programs|subscriptions|sales_funnel_events)\b/);
   const schema = fs.readFileSync('database/schema.sql','utf8');
+  assert.ok(schema.includes(correction));
   assert.ok(schema.includes(sql) && schema.includes(review));
   assert.doesNotMatch(review,/public\.(purchases|programs|subscriptions|sales_funnel_events)\b/);
   assert.doesNotMatch(sql,/public\.(purchases|programs|subscriptions|sales_funnel_events)\b/);
+});
+
+test('O3 authenticated reads require one coherent OXXO history and no charge exposure', () => {
+  assert.deepEqual(outputs('Needs Success Time'), [['Read Success Events'],['Check Voucher Failure']]);
+  assert.deepEqual(outputs('Check Voucher Failure'), [['Read Intent Charges'],['Project Session']]);
+  assert.deepEqual(outputs('Read Intent Charges'), [['Read Voucher History']]);
+  assert.deepEqual(outputs('Read Voucher History'), [['Project Voucher Failure']]);
+  assert.deepEqual(outputs('Project Voucher Failure'), [['Commit Stripe Evidence']]);
+  assert.match(node('Read Intent Charges').parameters.url,/charges.*payment_intent=/);
+  const read=node('Read Voucher History').parameters;
+  assert.match(read.url,/checkout.session.async_payment_failed/);
+  assert.match(read.url,/payment_intent.payment_failed/);
+  assert.match(read.options.pagination.pagination.nextURL,/starting_after=/);
+  const attempt='synthetic';
+  const failedAt=Date.parse('2026-12-26T17:09:12Z')/1000;
+  const pi={id:'pi_O3',livemode:false,currency:'mxn',amount:49900,amount_received:0,amount_capturable:0,
+    metadata:{wa_attempt:attempt,purchase_type:'wa90'},latest_charge:null,next_action:null,
+    status:'requires_payment_method',last_payment_error:{code:'payment_intent_payment_attempt_expired'}};
+  const session={id:'cs_test_O3',livemode:false,status:'complete',payment_status:'unpaid',
+    metadata:pi.metadata,payment_intent:pi};
+  const event=(type,object,id)=>({type,id:'evt_'+id,created:failedAt,livemode:false,data:{object}});
+  const failed=event('payment_intent.payment_failed',pi,'Failed');
+  const expired=event('checkout.session.async_payment_failed',{...session,payment_intent:pi.id},'Expired');
+  const issued=event('payment_intent.requires_action',{...pi,status:'requires_action',
+    next_action:{type:'oxxo_display_details'}},'Issued');
+  issued.created-=180;
+  const first={object:'list',has_more:true,data:[expired,failed]};
+  const last={object:'list',has_more:false,data:[issued]};
+  const charges={object:'list',data:[],has_more:false};
+  const check=(data,changes={},list=charges)=>voucherFailure({...session,payment_intent:{...pi,...changes}},
+    [{...last,data}],list);
+  const evidence=voucherFailure(session,[first,last],charges);
+  assert.equal(evidence.zero_exposure,true);
+  assert.equal(evidence.complete_history,true);
+  assert.equal(evidence.oxxo_voucher,true);
+  assert.equal(evidence.failure_test,true);
+  assert.equal(evidence.conflict,false);
+  assert.equal(evidence.intent_failed_at,evidence.session_failed_at);
+  assert.equal(voucherFailure(session,[first],charges).complete_history,false);
+  for (const pair of [[issued,failed],[issued,expired],[issued,failed,{...expired,livemode:true}],
+    [issued,failed,{...expired,data:{object:{...expired.data.object,payment_intent:'pi_other'}}}],
+    [issued,expired,{...failed,data:{object:{...pi,id:'pi_other'}}}],[issued,failed,{...expired,data:{object:{...expired.data.object,id:'cs_test_other'}}}]]) {
+    assert.equal(check(pair).failure_test,false);
+  }
+  assert.equal(check([failed,expired]).oxxo_voucher,false);
+  for (const patch of [{next_action:{type:'oxxo_display_details'}},{amount_capturable:1},{amount_received:1},
+    {latest_charge:'ch_Unresolved'},{next_action:undefined},{amount_received:undefined}]) {
+    assert.equal(check([],patch).zero_exposure,false);
+  }
+  for (const chargeList of [undefined,{...charges,has_more:true},{...charges,data:[{amount_captured:0}]},
+    {...charges,data:[{amount_captured:49900}]}]) {
+    assert.equal(voucherFailure(session,[last],chargeList).zero_exposure,false);
+  }
+  const processing=event('payment_intent.processing',pi,'Processing');
+  processing.created-=1;
+  assert.equal(check([expired,processing,failed,issued]).conflict,false);
+  for (const success of [event('payment_intent.succeeded',pi,'Paid'),
+    event('checkout.session.async_payment_succeeded',session,'Success')]) {
+    assert.equal(check([issued,failed,expired,success]).conflict,true);
+  }
+  assert.equal(check([issued,expired,failed,{...processing,created:failedAt+1}]).conflict,true);
+  assert.equal(check([issued,expired,{...failed,data:{object:{...pi,amount_received:1}}}]).failure_test,false);
+  assert.equal(check([issued,expired,{...failed,data:{object:{...pi,metadata:{wa_attempt:'different'}}}}]).failure_test,false);
+  const run=new Function('$input','$',node('Project Voucher Failure').parameters.jsCode);
+  const result=run({all:()=>[first,last].map(json=>({json}))}, name=>({first:()=>({json:{
+    'Read Checkout':session,'Read Intent Charges':charges,'Claim Attempt':{attempt}
+  }[name]})}));
+  assert.deepEqual(result[0].json,project(session,null,{attempt},evidence));
+  assert.doesNotMatch(JSON.stringify(result),/barcode|billing_details|last_payment_error|oxxo_display_details/);
 });

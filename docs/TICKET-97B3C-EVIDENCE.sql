@@ -91,4 +91,15 @@ SELECT 'notice_count' AS violation FROM public.wa_checkout_attempts a
 WHERE (SELECT count(*) FROM public.messages m
        WHERE m.metadata->>'wa_attempt'=a.id::text AND m.metadata->>'wa_notice'='confirmation')
       <> CASE WHEN a.phase='paid' AND a.confirmation_state<>'due' THEN 1 ELSE 0 END;
+-- A failed submitted voucher retains its original identity and zero access.
+SELECT left(a.id::text,8) AS tag,a.oxxo_closed_at,a.phase,a.review_reason,
+       a.phase='expired' AND a.method='oxxo' AND a.intent_id IS NOT NULL
+       AND a.failure_session_event IS NOT NULL AND a.failure_intent_event IS NOT NULL
+       AND a.failure_session_event<>a.failure_intent_event AND a.link_request IS NULL
+       AND a.activated_at IS NULL AND a.confirmation_state IS NULL
+       AND NOT EXISTS (SELECT 1 FROM public.commercial_entitlements g
+                       WHERE g.source_reference='wa90:'||a.id) AS closed_ok,
+       (SELECT count(*) FROM public.wa_checkout_attempts b WHERE b.session_id=a.session_id
+          AND b.created_at>a.oxxo_closed_at) AS subsequent_orders
+FROM public.wa_checkout_attempts a WHERE a.oxxo_closed_at IS NOT NULL;
 COMMIT;

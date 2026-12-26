@@ -288,12 +288,116 @@
       "retryOnFail": false
     },
     {
+      "name": "Check Voucher Failure",
+      "id": "wa90-check-voucher-failure",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.status === 'complete' && $json.payment_status === 'unpaid' && $json.payment_intent?.status === 'requires_payment_method' && $json.payment_intent.last_payment_error?.code === 'payment_intent_payment_attempt_expired' }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": true
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        1200,
+        300
+      ]
+    },
+    {
+      "name": "Read Intent Charges",
+      "id": "wa90-read-intent-charges",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "parameters": {
+        "url": "=https://api.stripe.com/v1/charges?limit=100&payment_intent={{ encodeURIComponent($json.payment_intent.id) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "stripeApi",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "position": [
+        1440,
+        320
+      ],
+      "credentials": {
+        "stripeApi": {
+          "name": "Stripe Account Sandbox"
+        }
+      },
+      "retryOnFail": false
+    },
+    {
+      "name": "Read Voucher History",
+      "id": "wa90-read-voucher-history",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "parameters": {
+        "url": "=https://api.stripe.com/v1/events?limit=100&types[0]=payment_intent.requires_action&types[1]=payment_intent.payment_failed&types[2]=payment_intent.processing&types[3]=payment_intent.succeeded&types[4]=payment_intent.amount_capturable_updated&types[5]=checkout.session.async_payment_failed&types[6]=checkout.session.async_payment_succeeded&created[gte]={{ $('Claim Attempt').item.json.since }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "stripeApi",
+        "options": {
+          "timeout": 20000,
+          "pagination": {
+            "pagination": {
+              "paginationMode": "responseContainsNextURL",
+              "nextURL": "=https://api.stripe.com/v1/events?limit=100&types[0]=payment_intent.requires_action&types[1]=payment_intent.payment_failed&types[2]=payment_intent.processing&types[3]=payment_intent.succeeded&types[4]=payment_intent.amount_capturable_updated&types[5]=checkout.session.async_payment_failed&types[6]=checkout.session.async_payment_succeeded&created[gte]={{ $('Claim Attempt').item.json.since }}&starting_after={{ encodeURIComponent($response.body.data.at(-1)?.id || \"\") }}",
+              "paginationCompleteWhen": "other",
+              "completeExpression": "={{ $response.body.has_more !== true }}",
+              "limitPagesFetched": true,
+              "maxRequests": 10,
+              "requestInterval": 250
+            }
+          }
+        }
+      },
+      "position": [
+        1680,
+        320
+      ],
+      "credentials": {
+        "stripeApi": {
+          "name": "Stripe Account Sandbox"
+        }
+      },
+      "retryOnFail": false
+    },
+    {
+      "name": "Project Voucher Failure",
+      "id": "wa90-project-voucher-failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const project = function project(session, events, job, failure) {\n  const pi = session.payment_intent || {};\n  const charge = pi.latest_charge || {};\n  const lines = session.line_items;\n  const item = lines?.data?.[0];\n  const success = events?.data?.find(event => event.type === 'payment_intent.succeeded'\n    && event.data?.object?.id === pi.id && event.data.object.status === 'succeeded');\n  const last = events?.data?.at(-1);\n  const refund = charge.refunds?.data?.find(r => r.status === 'succeeded' && r.charge === charge.id);\n  return {\n    ...failure,\n    error_code: pi.last_payment_error?.code,\n    voucher_present: pi.status === 'requires_action' && pi.next_action?.type === 'oxxo_display_details',\n    attempt_id: job.attempt, token: job.token,\n    id: session.id, reference: session.client_reference_id, livemode: session.livemode,\n    mode: session.mode, status: session.status, payment_status: session.payment_status,\n    amount: session.amount_total, currency: session.currency, attempt: session.metadata?.wa_attempt,\n    product: session.metadata?.purchase_type, url: session.status === 'open' ? session.url : undefined,\n    expires: session.expires_at, no_intent: session.payment_intent === null,\n    next_event: !success && events?.has_more === true ? last?.id : undefined,\n    end_of_events: events?.has_more === false,\n    price: item?.price?.id, stripe_product: item?.price?.product, quantity: item?.quantity,\n    single_item: lines?.has_more === false && lines.data?.length === 1 && item?.amount_total === 49900\n      && item?.currency === 'mxn' && item?.price?.currency === 'mxn' && item.price.livemode === false && item.price.type === 'one_time' && item.price.unit_amount === 49900,\n    intent: pi.id, intent_attempt: pi.metadata?.wa_attempt, intent_status: pi.status,\n    received: pi.amount_received, intent_currency: pi.currency, intent_live: pi.livemode,\n    charge: charge.id, charge_intent: charge.payment_intent, charge_live: charge.livemode,\n    charge_status: charge.status, captured: charge.amount_captured, charge_currency: charge.currency,\n    disputed: charge.disputed, amount_refunded: charge.amount_refunded, method: charge.payment_method_details?.type,\n    event: success?.id, event_intent: success?.data.object.id, event_live: success?.livemode, succeeded: success?.created,\n    refund: refund?.id, refund_status: refund?.status, refund_charge: refund?.charge,\n    refund_currency: refund?.currency, refund_amount: refund?.amount, refund_live: refund?.livemode,\n  };\n};\nconst voucherFailure = function voucherFailure(session, pages, charges) {\n  const pi = session.payment_intent;\n  const attempt = session.metadata?.wa_attempt;\n  const history = pages.flatMap(page => page.data);\n  const match = (event, id) => event.livemode === false && event.data.object.livemode === false\n    && event.data.object.id === id && event.data.object.metadata?.wa_attempt === attempt;\n  const relevant = history.filter(event => [session.id, pi.id].includes(event.data?.object?.id));\n  const issued = relevant.find(event => event.type === 'payment_intent.requires_action'\n    && match(event, pi.id) && event.data.object.status === 'requires_action'\n    && event.data.object.next_action?.type === 'oxxo_display_details');\n  const failed = relevant.find(event => event.type === 'payment_intent.payment_failed'\n    && match(event, pi.id) && event.data.object.status === 'requires_payment_method'\n    && event.data.object.amount_received === 0\n    && event.data.object.last_payment_error?.code === 'payment_intent_payment_attempt_expired');\n  const expired = relevant.find(event => event.type === 'checkout.session.async_payment_failed'\n    && match(event, session.id) && event.data.object.payment_intent === pi.id\n    && event.data.object.status === 'complete' && event.data.object.payment_status === 'unpaid');\n  // O3 included processing before both failures. Later processing or any\n  // success invalidates the negative proof, regardless of delivery order.\n  const conflict = relevant.some(event => ['payment_intent.succeeded', 'payment_intent.processing',\n    'payment_intent.amount_capturable_updated', 'checkout.session.async_payment_succeeded'].includes(event.type)\n    && (event.type !== 'payment_intent.processing' || event.created > failed?.created));\n  return {\n    oxxo_voucher: !!issued && Number.isSafeInteger(issued.created)\n      && issued.created <= failed?.created && issued.created <= expired?.created,\n    failure_test: !!failed && !!expired && failed.livemode === false && expired.livemode === false,\n    failure_session_event: expired?.id, failed_session: expired?.data.object.id, session_failed_at: expired?.created,\n    failure_intent_event: failed?.id, failed_intent: failed?.data.object.id, intent_failed_at: failed?.created,\n    complete_history: pages.length > 0 && pages.at(-1).has_more === false && pages.every((page, i) =>\n      page.object === 'list' && page.has_more === (i < pages.length - 1)),\n    conflict,\n    zero_exposure: pi.next_action === null && pi.amount === 49900 && pi.amount_received === 0\n      && pi.amount_capturable === 0 && pi.latest_charge === null && pi.metadata?.purchase_type === 'wa90'\n      && charges?.object === 'list' && charges.has_more === false && charges.data?.length === 0,\n  };\n};\nconst job = $('Claim Attempt').first().json;\nconst session = $('Read Checkout').first().json;\nconst evidence = voucherFailure(session, $input.all().map(item => item.json), $('Read Intent Charges').first().json);\nreturn [{json: project(session, null, job, evidence)}];"
+      },
+      "position": [
+        1920,
+        320
+      ]
+    },
+    {
       "name": "Project Session",
       "id": "wa90-project-session",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "const project = function project(session, events, job) {\n  const pi = session.payment_intent || {};\n  const charge = pi.latest_charge || {};\n  const lines = session.line_items;\n  const item = lines?.data?.[0];\n  const success = events?.data?.find(event => event.type === 'payment_intent.succeeded'\n    && event.data?.object?.id === pi.id && event.data.object.status === 'succeeded');\n  const last = events?.data?.at(-1);\n  const refund = charge.refunds?.data?.find(r => r.status === 'succeeded' && r.charge === charge.id);\n  return {\n    attempt_id: job.attempt, token: job.token,\n    id: session.id, reference: session.client_reference_id, livemode: session.livemode,\n    mode: session.mode, status: session.status, payment_status: session.payment_status,\n    amount: session.amount_total, currency: session.currency, attempt: session.metadata?.wa_attempt,\n    product: session.metadata?.purchase_type, url: session.status === 'open' ? session.url : undefined,\n    expires: session.expires_at, no_intent: session.payment_intent === null,\n    next_event: !success && events?.has_more === true ? last?.id : undefined,\n    end_of_events: events?.has_more === false,\n    price: item?.price?.id, stripe_product: item?.price?.product, quantity: item?.quantity,\n    single_item: lines?.has_more === false && lines.data?.length === 1 && item?.amount_total === 49900\n      && item?.currency === 'mxn' && item?.price?.currency === 'mxn' && item.price.livemode === false && item.price.type === 'one_time' && item.price.unit_amount === 49900,\n    intent: pi.id, intent_attempt: pi.metadata?.wa_attempt, intent_status: pi.status,\n    received: pi.amount_received, intent_currency: pi.currency, intent_live: pi.livemode,\n    charge: charge.id, charge_intent: charge.payment_intent, charge_live: charge.livemode,\n    charge_status: charge.status, captured: charge.amount_captured, charge_currency: charge.currency,\n    disputed: charge.disputed, amount_refunded: charge.amount_refunded, method: charge.payment_method_details?.type,\n    event: success?.id, event_intent: success?.data.object.id, event_live: success?.livemode, succeeded: success?.created,\n    refund: refund?.id, refund_status: refund?.status, refund_charge: refund?.charge,\n    refund_currency: refund?.currency, refund_amount: refund?.amount, refund_live: refund?.livemode,\n  };\n};\nconst job = $('Claim Attempt').item.json;\nreturn [{json: project($input.first().json, null, job)}];"
+        "jsCode": "const project = function project(session, events, job, failure) {\n  const pi = session.payment_intent || {};\n  const charge = pi.latest_charge || {};\n  const lines = session.line_items;\n  const item = lines?.data?.[0];\n  const success = events?.data?.find(event => event.type === 'payment_intent.succeeded'\n    && event.data?.object?.id === pi.id && event.data.object.status === 'succeeded');\n  const last = events?.data?.at(-1);\n  const refund = charge.refunds?.data?.find(r => r.status === 'succeeded' && r.charge === charge.id);\n  return {\n    ...failure,\n    error_code: pi.last_payment_error?.code,\n    voucher_present: pi.status === 'requires_action' && pi.next_action?.type === 'oxxo_display_details',\n    attempt_id: job.attempt, token: job.token,\n    id: session.id, reference: session.client_reference_id, livemode: session.livemode,\n    mode: session.mode, status: session.status, payment_status: session.payment_status,\n    amount: session.amount_total, currency: session.currency, attempt: session.metadata?.wa_attempt,\n    product: session.metadata?.purchase_type, url: session.status === 'open' ? session.url : undefined,\n    expires: session.expires_at, no_intent: session.payment_intent === null,\n    next_event: !success && events?.has_more === true ? last?.id : undefined,\n    end_of_events: events?.has_more === false,\n    price: item?.price?.id, stripe_product: item?.price?.product, quantity: item?.quantity,\n    single_item: lines?.has_more === false && lines.data?.length === 1 && item?.amount_total === 49900\n      && item?.currency === 'mxn' && item?.price?.currency === 'mxn' && item.price.livemode === false && item.price.type === 'one_time' && item.price.unit_amount === 49900,\n    intent: pi.id, intent_attempt: pi.metadata?.wa_attempt, intent_status: pi.status,\n    received: pi.amount_received, intent_currency: pi.currency, intent_live: pi.livemode,\n    charge: charge.id, charge_intent: charge.payment_intent, charge_live: charge.livemode,\n    charge_status: charge.status, captured: charge.amount_captured, charge_currency: charge.currency,\n    disputed: charge.disputed, amount_refunded: charge.amount_refunded, method: charge.payment_method_details?.type,\n    event: success?.id, event_intent: success?.data.object.id, event_live: success?.livemode, succeeded: success?.created,\n    refund: refund?.id, refund_status: refund?.status, refund_charge: refund?.charge,\n    refund_currency: refund?.currency, refund_amount: refund?.amount, refund_live: refund?.livemode,\n  };\n};\nconst job = $('Claim Attempt').item.json;\nreturn [{json: project($input.first().json, null, job)}];"
       },
       "position": [
         1450,
@@ -306,7 +410,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "const project = function project(session, events, job) {\n  const pi = session.payment_intent || {};\n  const charge = pi.latest_charge || {};\n  const lines = session.line_items;\n  const item = lines?.data?.[0];\n  const success = events?.data?.find(event => event.type === 'payment_intent.succeeded'\n    && event.data?.object?.id === pi.id && event.data.object.status === 'succeeded');\n  const last = events?.data?.at(-1);\n  const refund = charge.refunds?.data?.find(r => r.status === 'succeeded' && r.charge === charge.id);\n  return {\n    attempt_id: job.attempt, token: job.token,\n    id: session.id, reference: session.client_reference_id, livemode: session.livemode,\n    mode: session.mode, status: session.status, payment_status: session.payment_status,\n    amount: session.amount_total, currency: session.currency, attempt: session.metadata?.wa_attempt,\n    product: session.metadata?.purchase_type, url: session.status === 'open' ? session.url : undefined,\n    expires: session.expires_at, no_intent: session.payment_intent === null,\n    next_event: !success && events?.has_more === true ? last?.id : undefined,\n    end_of_events: events?.has_more === false,\n    price: item?.price?.id, stripe_product: item?.price?.product, quantity: item?.quantity,\n    single_item: lines?.has_more === false && lines.data?.length === 1 && item?.amount_total === 49900\n      && item?.currency === 'mxn' && item?.price?.currency === 'mxn' && item.price.livemode === false && item.price.type === 'one_time' && item.price.unit_amount === 49900,\n    intent: pi.id, intent_attempt: pi.metadata?.wa_attempt, intent_status: pi.status,\n    received: pi.amount_received, intent_currency: pi.currency, intent_live: pi.livemode,\n    charge: charge.id, charge_intent: charge.payment_intent, charge_live: charge.livemode,\n    charge_status: charge.status, captured: charge.amount_captured, charge_currency: charge.currency,\n    disputed: charge.disputed, amount_refunded: charge.amount_refunded, method: charge.payment_method_details?.type,\n    event: success?.id, event_intent: success?.data.object.id, event_live: success?.livemode, succeeded: success?.created,\n    refund: refund?.id, refund_status: refund?.status, refund_charge: refund?.charge,\n    refund_currency: refund?.currency, refund_amount: refund?.amount, refund_live: refund?.livemode,\n  };\n};\nconst job = $('Claim Attempt').item.json;\nreturn [{json: project($('Read Checkout').item.json, $input.first().json, job)}];"
+        "jsCode": "const project = function project(session, events, job, failure) {\n  const pi = session.payment_intent || {};\n  const charge = pi.latest_charge || {};\n  const lines = session.line_items;\n  const item = lines?.data?.[0];\n  const success = events?.data?.find(event => event.type === 'payment_intent.succeeded'\n    && event.data?.object?.id === pi.id && event.data.object.status === 'succeeded');\n  const last = events?.data?.at(-1);\n  const refund = charge.refunds?.data?.find(r => r.status === 'succeeded' && r.charge === charge.id);\n  return {\n    ...failure,\n    error_code: pi.last_payment_error?.code,\n    voucher_present: pi.status === 'requires_action' && pi.next_action?.type === 'oxxo_display_details',\n    attempt_id: job.attempt, token: job.token,\n    id: session.id, reference: session.client_reference_id, livemode: session.livemode,\n    mode: session.mode, status: session.status, payment_status: session.payment_status,\n    amount: session.amount_total, currency: session.currency, attempt: session.metadata?.wa_attempt,\n    product: session.metadata?.purchase_type, url: session.status === 'open' ? session.url : undefined,\n    expires: session.expires_at, no_intent: session.payment_intent === null,\n    next_event: !success && events?.has_more === true ? last?.id : undefined,\n    end_of_events: events?.has_more === false,\n    price: item?.price?.id, stripe_product: item?.price?.product, quantity: item?.quantity,\n    single_item: lines?.has_more === false && lines.data?.length === 1 && item?.amount_total === 49900\n      && item?.currency === 'mxn' && item?.price?.currency === 'mxn' && item.price.livemode === false && item.price.type === 'one_time' && item.price.unit_amount === 49900,\n    intent: pi.id, intent_attempt: pi.metadata?.wa_attempt, intent_status: pi.status,\n    received: pi.amount_received, intent_currency: pi.currency, intent_live: pi.livemode,\n    charge: charge.id, charge_intent: charge.payment_intent, charge_live: charge.livemode,\n    charge_status: charge.status, captured: charge.amount_captured, charge_currency: charge.currency,\n    disputed: charge.disputed, amount_refunded: charge.amount_refunded, method: charge.payment_method_details?.type,\n    event: success?.id, event_intent: success?.data.object.id, event_live: success?.livemode, succeeded: success?.created,\n    refund: refund?.id, refund_status: refund?.status, refund_charge: refund?.charge,\n    refund_currency: refund?.currency, refund_amount: refund?.amount, refund_live: refund?.livemode,\n  };\n};\nconst job = $('Claim Attempt').item.json;\nreturn [{json: project($('Read Checkout').item.json, $input.first().json, job)}];"
       },
       "position": [
         1450,
@@ -495,7 +599,58 @@
         ],
         [
           {
+            "node": "Check Voucher Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Voucher Failure": {
+      "main": [
+        [
+          {
+            "node": "Read Intent Charges",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "Project Session",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Intent Charges": {
+      "main": [
+        [
+          {
+            "node": "Read Voucher History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Voucher History": {
+      "main": [
+        [
+          {
+            "node": "Project Voucher Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Project Voucher Failure": {
+      "main": [
+        [
+          {
+            "node": "Commit Stripe Evidence",
             "type": "main",
             "index": 0
           }
