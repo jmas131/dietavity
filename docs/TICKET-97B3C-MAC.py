@@ -381,7 +381,7 @@ ALTER DATABASE wa97c_sandbox SET app.dietavity_commercial_episode_enabled = 'off
     check_isolation(network, root.name, cid)
     restore_snapshot(root, args, marker, schema)
     check_isolation(network, root.name, cid)
-    result = run(*args, input="BEGIN READ ONLY;\\n" + EVIDENCE + "\\nCOMMIT;")
+    result = run(*args, input="BEGIN READ ONLY;\n" + EVIDENCE + "\nCOMMIT;")
     print(result)
     require(result == EXPECTED, "post-commit restore evidence")
     print("Database stage complete. HOLD for operator review.")

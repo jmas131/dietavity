@@ -2,6 +2,28 @@
 
 **Operator review copy · HOLD · PR #32 · original application checkpoint `1c80b11e09f3b448085445f219137f5c26db0389`**
 
+## Operator checkpoint · database PASS · hold for independent review
+
+**Preserve the existing run** `/private/tmp/wa97c.z592njb1`. The operator qualified database preparation on PR #32 at `658b17e` with the approved Supabase PostgreSQL 17 Docker image. All three payment migrations matched the pinned application snapshot. Operator checks passed for SCRAM, logical isolation and the absence of host publications. The atomic restore committed after the ownership, grants, RLS and gate assertions passed. The operator supplied this independent read-only verification row.
+
+```text
+wa97c_sandbox|supabase_admin|wa97c|f|off|off|0|0|0|t|t|t|t
+```
+
+The commercial policy evaluated to false, both settings were off, and the snapshot held zero checkout attempts, messages and entitlements. All four contract checks returned true. At `658b17e` the final client command sent literal backslash-n characters after commit. The independent observation closes the database checkpoint. The corrected automated verification has offline regression coverage and awaits independent review. Preserve the original log and run IDs. Skip fresh allocation, restore, migration replay, disposal and retry for this run. Leave its database, volume, container, bridge, credentials and private directory intact.
+
+### Next review · isolated n8n and Stripe sandbox
+
+**Current status: planning only.** Use the updated PR checkout for the reviewed instructions. The existing private directory contains the pinned application export. Keep the two separate. The following handoff grants no authority to start containers, attach networks, change roles, publish workflows, contact providers or change either gate.
+
+| Checkpoint | Operator preparation and acceptance criteria | Hold condition |
+|---|---|---|
+| Reconnect to the preserved run | After approval, use the [read-only handoff](#preserved-database-handoff) with the original inventory. Compare the recorded DB and bridge IDs, label, sole member, isolated gateway, no published ports, local SCRAM and the two off settings. | Any identity, membership, gate or baseline drift. Quarantine and review. |
+| Isolated editor | Review the cached n8n 2.50.12 digest, separate empty editor storage, loopback UI, encryption key custody, egress allowlist, private TLS route and callback path with a second operator. Keep PostgreSQL on its one internal bridge. Only the editor can join the two reviewed bridges. | Missing egress control, shared credentials or resources, or a route to production or legacy fulfillment. |
+| Offline import review | Review the three inactive copies in A2 and their hashes before any provider binding. Record the credential map and the direct DB role matrix. Review the proposed Stripe Sandbox account, signing-secret custody and one-time catalog mapping. Defer all credential tests and provider calls. Keep account and endpoint identifiers private. | Missing private API dependencies block the Sales path. Keep every workflow unpublished and all Test Step, Listen, manual execution, credential probes and provider writes on hold. |
+| Separate transport approval | After explicit sandbox authorization, follow section B with both gates off. Verify invalid and valid signatures, restart behavior, actual event registration, async support and the fallback. Capture redacted evidence of database wake-up and duplicate handling. | Acknowledgement alone is insufficient. Stop on any unexpected destination, listener, subscription or provider change. |
+| Separate integrated payment approval | Require a distinct decision before section C. Plan card and voucher checkout, delayed success and failure, same-customer repurchase, lost webhook recovery, delivery limits, refunds and legacy isolation. | Integrated Stripe and messaging tests are pending. Both flags stay off during preparation. Commercial release remains blocked pending independent review. |
+
 **Launch remains blocked pending O4.** The operator observed terminal voucher expiry with a complete, unpaid Checkout Session. The draft now checks authenticated evidence for that state. A provider-only observation cannot establish that the application releases the correct reservation or handles late settlement. Require independent review and [O4](#o4--required-repurchase-proof) in the isolated integrated sandbox.
 
 The provider-only O2 and O3 observations are recorded below. Validate their evidence against the candidate API version before any separately authorized integrated test. Keep enforcement off throughout preparation.
@@ -285,7 +307,9 @@ For separately approved integrated tests, use an isolated Stripe Sandbox account
 
 For the entire run use **one case per fresh database** or a distinct, consented test participant per case with only that participant allowed at a time. Never reset access to recycle a person in the same database. Inventory the starting sandbox endpoints, subscriptions, Twilio configuration and import names. Stop for any unknown integration.
 
-### Mac database checkpoint · operator review first
+### Mac database checkpoint · PASS · reference for new runs only
+
+**Existing operator run.** Skip the creation and retirement instructions below. Resume at [preserved database handoff](#preserved-database-handoff) only after independent approval. A failed final verification command at the reviewed revision cannot be used as a reason to replay a committed restore.
 
 Ticket 98KD may keep running. Historical Dietavity volumes, unrelated networks and stopped containers can stay in place. Project `wa97c` uses the local `desktop-linux` context throughout. Use a clean, trusted Mac account with exclusive control of this namespace during creation. Anyone with Docker administrator access can inspect the disposable instance.
 
@@ -359,9 +383,9 @@ The checks cover representative owners, the publication and six event triggers, 
 
 On failure read the restricted `restore.log` privately. Record only phase, SQLSTATE, schema line if available and a redacted prerequisite name. A bootstrap error identifies missing stock roles or extension files before the schema stream. A line in `<stdin>` maps to the same line of the pinned schema. Connection loss or a commit-stage error requires review even if a later probe looks healthy. Never send SQL bodies, server context, run markers, credentials or full Docker inspections as evidence.
 
-**Independent local SQL evidence.** A private Unix-socket PG17.6 process with TCP disabled, synthetic stock-role fixtures, logical WAL and Vault 0.3.2 reproduced the original missing-owner error at line 278. The corrected helper's SQL restored the full pinned schema and produced the expected row. Separate negative runs rejected a wrong marker and a missing stock role. Injected errors at line 278, after the last payment migration and during pre-commit validation rolled back the new Realtime owner, payment table, audit login, GiST extension, auth schema and event triggers. Qualification of the operator’s exact image, its bootstrap catalog and the fresh Mac retry remains pending.
+**Independent local SQL evidence.** A private Unix-socket PG17.6 process with TCP disabled, synthetic stock-role fixtures, logical WAL and Vault 0.3.2 reproduced the original missing-owner error at line 278. The corrected helper's SQL restored the full pinned schema and produced the expected row. Separate negative runs rejected a wrong marker and a missing stock role. Injected errors at line 278, after the last payment migration and during pre-commit validation rolled back the new Realtime owner, payment table, audit login, GiST extension, auth schema and event triggers. The operator subsequently verified the database stage separately on the approved PG17 Docker image.
 
-**Stop for operator review.** Require the following read-only result and the completion line. The fields cover database, owner, disposable marker, effective commercial policy, both settings, zero attempts/messages/entitlements, reservation, owner refund, payment recording and validated terminal closure constraint.
+**Future fresh runs only.** Require the following read-only result and the completion line. The manual verification recorded above supersedes the missing completion line for the preserved run. The fields cover database, owner, disposable marker, effective commercial policy, both settings, zero attempts/messages/entitlements, reservation, owner refund, payment recording and validated terminal closure constraint.
 
 ```text
 wa97c_sandbox|supabase_admin|wa97c|f|off|off|0|0|0|t|t|t|t
@@ -371,7 +395,7 @@ Hold on any unexpected listener, member, mount, failed SCRAM check, missing role
 
 #### Operator-only retirement of the failed line-278 run
 
-**Review instructions only.** This procedure targets the old database-only run at PR revision `891b7ac`. It requires a second reviewer to match the operator’s original inventory, the exact failed-run path, full recorded DB and bridge IDs, label, image ID and inspected volume creation time. Take exclusive control of the sandbox namespace. A name or timestamp alone is insufficient. Keep the previous inventory and redacted failure outside the run directory. An incomplete record, a replacement, an extra member, a foreign mount, an unexpected editor, missing failure evidence or a Docker context mismatch means **stop**. Leave Ticket 98KD, every historical volume, all other stacks and all cached images in place.
+**Historical procedure only. The preserved run is excluded from this block.** This procedure targets the old database-only run at PR revision `891b7ac`. It requires a second reviewer to match the operator’s original inventory, the exact failed-run path, full recorded DB and bridge IDs, label, image ID and inspected volume creation time. Take exclusive control of the sandbox namespace. A name or timestamp alone is insufficient. Keep the previous inventory and redacted failure outside the run directory. An incomplete record, a replacement, an extra member, a foreign mount, an unexpected editor, missing failure evidence or a Docker context mismatch means **stop**. Leave Ticket 98KD, every historical volume, all other stacks and all cached images in place.
 
 The following is a **manual operator block after disposal approval only**. Run in a clean Mac terminal at the updated PR head. The confirmation requires the original run directory basename and both full IDs. First inspect privately and compare all three lines before typing the confirmation. It uses only ownership metadata, the single expected mount and isolation settings. It never displays container environments. A volume has no immutable Docker ID, so require exclusive access and revalidate its label, driver, creation time and zero remaining attachments immediately before removal.
 
@@ -392,6 +416,7 @@ require(m['run']('docker', 'context', 'show') == m['CONTEXT'], 'wrong active con
 require(docker('context', 'inspect', m['CONTEXT'], '--format', '{{.Endpoints.docker.Host}}')
         == 'unix://' + str(Path.home() / '.docker/run/docker.sock'), 'wrong endpoint')
 root = Path(sys.argv[1])
+require(root.name != 'wa97c.z592njb1', 'protected operator-verified run')
 require(root.parent == Path('/private/tmp') and re.fullmatch(r'wa97c\.[a-z0-9_]{8}', root.name)
         and root.is_dir() and root.resolve() == root and root.stat().st_uid == os.getuid()
         and root.stat().st_mode & 0o077 == 0, 'wrong private directory')
@@ -451,15 +476,17 @@ OPERATOR
 
 If the failed DB is already stopped and its endpoint membership cannot be verified, keep it quarantined for manual review. Never start it just to pass a check. On an interrupted disposal, stop and reconcile the recorded IDs. Never use project-wide stops, a reset, wildcard deletion, force removal or pruning. Retire the private run folder separately after evidence handoff using Finder and its exact reviewed path.
 
-**Fresh retry after independent approval.** Fetch the correction into the PR #32 checkout. Verify the clean head, compare Ticket 98KD and historical resource identities to the original inventory, and run the read-only inventory block above. Require the three names free, the approved local image digest unchanged and a new private directory, label, container ID, network ID, empty volume and credentials. Run the database creation block once. Compare isolation, SCRAM, prerequisites, the private commit result and the read-only evidence below. Hold for review with both gates off. Avoid resuming the failed database, sharing its storage or credentials, importing workflows or contacting providers.
+**Historical failed run only · fresh retry after independent approval.** Fetch the correction into the PR #32 checkout. Verify the clean head, compare Ticket 98KD and historical resource identities to the original inventory, and run the read-only inventory block above. Require the three names free, the approved local image digest unchanged and a new private directory, label, container ID, network ID, empty volume and credentials. Run the database creation block once. Compare isolation, SCRAM, prerequisites, the private commit result and the read-only evidence below. Hold for review with both gates off. Avoid resuming the failed database, sharing its storage or credentials, importing workflows or contacting providers.
 
-**Later approved handoff only.** In a clean Bash 5 shell on the same Mac, reconnect using the successful run directory. Check ownership and identity before the later blocks. Keep the restricted PG environment for the companion SQL.
+### Preserved database handoff
+
+**Read-only checks for the next approved operator session.** Leave the private export at its original source revision. Use the reviewed handoff from the clean PR worktree. Use the same Mac and trusted Desktop context. Compare with the private operator inventory before using the container ID. Stop on drift. Keep run-specific IDs and SQL output private. The final command below reads the companion SQL through the existing container; no restore or preparation command is required.
 
 ```bash
 set -euo pipefail
 set +x
 umask 077
-read -rp 'Private run directory from A1: ' R
+R=/private/tmp/wa97c.z592njb1
 [[ $R == /private/tmp/wa97c.???????? && -d $R && ! -L $R && -O $R ]]
 cd "$R"
 unset DOCKER_HOST DOCKER_CONTEXT DOCKER_CONFIG DOCKER_TLS_VERIFY DOCKER_CERT_PATH DOCKER_API_VERSION
@@ -483,6 +510,8 @@ db97() {
 }
 db97 -i -f - < "$R/evidence.sql"
 ```
+
+**Review boundary.** Verify the evidence matches the operator baseline and both gates remain off. Stop before editor setup. Every provisioning, registration, testing and teardown block below requires its own approval. Operations on the preserved database or its Docker resources remain on hold.
 
 ### Isolated n8n 2.50.12
 
@@ -631,7 +660,7 @@ JS
 
 - [ ] Checkout and database are disposable and contain synthetic data only. Secrets, networks, accounts and staff consent were reviewed out of band.
 - [ ] Both commercial and payment gates remain off. The templates are unpublished and both historical entry points are isolated.
-- [ ] The two reviewed payment migrations, catalog preflight, role checks and SQL evidence file have a recorded owner and test date.
+- [ ] The three reviewed payment migrations, catalog preflight, role checks and SQL evidence file have a recorded owner and test date.
 - [ ] O4 has an assigned independent reviewer. Every provider-dependent row is still unrun.
 - [ ] Provider registration and test delivery have their own written authorization. Until signed, stop here.
 
@@ -863,7 +892,8 @@ Before the first charge and after every replay run, inspect **Normalize Stripe C
 
 | Gate | Required independently observed result | Initial state |
 |---|---|---|
-| Local isolation and restore | Correct pin, isolated services and credentials, both flags off, zero carryover | Unrun |
+| Database preparation | Approved PG17 image, pinned application snapshot, three migrations, atomic commit, isolation, SCRAM, exact independent readback, both gates off | **PASS · operator verified at `658b17e`** |
+| Isolated n8n and integration setup | Separate editor storage and routes, reviewed inactive imports, sandbox credential map, observer sign-off | **HOLD · pending independent review** |
 | Transport | Real signatures, restart, both subscription representations, fallback, async outcomes | Unrun |
 | Card lifecycle | Decline, verified expiry, recovery and approved full revocation | Unrun |
 | OXXO lifecycle | Issuance, failure, expiry, delayed settlement, completed external refund | Unrun |
@@ -879,6 +909,6 @@ Stop immediately on any account mismatch, unexpected checkout or send, unauthori
 
 Close remaining open sandbox Sessions through the approved Stripe sandbox controls. A voucher remains a potential payment after Checkout completes. Preserve the isolated worker state securely until delayed outcomes are resolved or responsibility is formally handed off. Archive only run-created test Prices, then their Product. Retain only approved opaque refund references. Leave the Twilio Sandbox from the tester device and remove only that test registration. Revoke the run-specific credentials, remove only this run's TLS path mappings and dispose of the browser profile. Existing shared infrastructure and pre-existing sandbox catalog entries stay with their owners.
 
-**Mac review hold.** Retain the private directory and the run-specific IDs from A1. Failed A1 line-278 disposal follows the separately reviewed procedure above. All other disposal stays on hold. The CLI does not own these containers. Avoid project-wide stop commands, cleanup by name, volume pruning and reset operations. A separately approved disposal must compare the pinned local context, recorded full IDs and matching run labels, local volume ownership, mounts and complete network membership with the original inventory. Stop on any mismatch or unexpected attachment. After evidence handoff, retire only that run's confirmed editor and DB by ID, then its verified detached volumes, empty run-owned bridges and private directory. Keep all pre-existing resources, including Ticket 98KD and historical volumes, outside disposal.
+**Mac review hold.** Preserve `/private/tmp/wa97c.z592njb1` and every associated Docker resource. Retain the private directory and the run-specific IDs from A1. Failed A1 line-278 disposal follows the separately reviewed procedure above. All other disposal stays on hold. The CLI does not own these containers. Avoid project-wide stop commands, cleanup by name, volume pruning and reset operations. A separately approved disposal must compare the pinned local context, recorded full IDs and matching run labels, local volume ownership, mounts and complete network membership with the original inventory. Stop on any mismatch or unexpected attachment. After evidence handoff, retire only that run's confirmed editor and DB by ID, then its verified detached volumes, empty run-owned bridges and private directory. Keep all pre-existing resources, including Ticket 98KD and historical volumes, outside disposal.
 
 Use the approved encrypted evidence store **outside** the temporary root. For each row record the case, UTC start/end, revision, runtime digest, masked account and endpoint aliases, sender/recipient consent check, API version, enabled events, attempt tag, before/after counts, signature response and node-count delta, Stripe outcome, entitlement timestamps, notice state, matched provider result, legacy diff, operator, reviewer and PASS / FAIL / BLOCKED. Include no health details, bodies, phone numbers, URLs carrying state, signatures, API keys, execution payloads, PAN, vouchers, bank details or signing/static data. Destroy any ephemeral logs after redaction. Report any surviving endpoint or assertion mismatch immediately. The final action is independent operator review. No merge, activation decision or live rollout.

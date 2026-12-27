@@ -57,7 +57,7 @@ test('Missing Volumes preserves the Mac platform, image ID and PostgreSQL requir
   }
 });
 
-// The tests call the pure stream builder and capture psql arguments. They never
+// These tests inspect the restore stream and capture psql arguments with all external I/O stubbed. They never
 // enter main(), run the Mac inventory or connect to a database.
 function offline(source) {
   execFileSync('python3', ['-I', '-c', `
@@ -161,5 +161,37 @@ with tempfile.TemporaryDirectory() as temp:
                 raise AssertionError('failure reported as success')
 assert all(check in mac['VERIFY'] for check in ('relowner','relrowsecurity','relforcerowsecurity',
                                                'has_function_privilege','has_table_privilege','pubowner'))
+`);
+});
+
+test('97B.3C verifies the exact post-commit row inside a real multiline read-only transaction', () => {
+  offline(String.raw`
+from unittest.mock import Mock
+
+restore = mac['restore']
+admin = Mock(side_effect=['', '/etc/postgresql/pg_hba.conf', '', 't'])
+expected = 'wa97c_sandbox|supabase_admin|wa97c|f|off|off|0|0|0|t|t|t|t'
+cid = 'd' * 64
+verify = Mock(return_value=expected)
+with tempfile.TemporaryDirectory() as tmp:
+    private = Path(tmp)
+    (private / 'network.id').write_text('f' * 64)
+    with patch.dict(restore.__globals__, docker=admin, check_isolation=Mock(),
+                    restore_snapshot=Mock(), run=verify), patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)):
+        restore(private, cid, b'fixture')
+        verify.assert_called_once()
+        args, kwargs = verify.call_args
+        assert cid in args and 'psql' in args and 'PGREQUIREAUTH=scram-sha-256' in args
+        assert args[args.index('-d') + 1] == 'wa97c_sandbox'
+        assert kwargs['input'] == 'BEGIN READ ONLY;\n' + mac['EVIDENCE'] + '\nCOMMIT;'
+
+        admin.side_effect = ['', '/etc/postgresql/pg_hba.conf', '', 't']
+        verify.return_value = expected.replace('|off|off|', '|off|on|')
+        try:
+            restore(private, cid, b'fixture')
+        except SystemExit as error:
+            assert 'restore evidence' in str(error)
+        else:
+            raise AssertionError('accepted an enabled payment gate')
 `);
 });
