@@ -59,7 +59,8 @@ def preflight():
     require(remote.split() == [head, "refs/pull/32/head"], "checkout must match the current PR #32 head")
     run("git", "merge-base", "--is-ancestor", PIN, head)
     changed = run("git", "diff", "--no-renames", "--name-only", PIN, head).splitlines()
-    require(set(changed) <= {"docs/TICKET-97B3C-MAC.py", "docs/TICKET-97B3C-SANDBOX-RUNBOOK.md"},
+    require(set(changed) <= {"docs/TICKET-97B3C-MAC.py", "docs/TICKET-97B3C-SANDBOX-RUNBOOK.md",
+                             "test/ticket-97b3c-mac.test.js"},
             "application snapshot changed since review")
     for kind, command in (("container", ["ps", "-a"]), ("volume", ["volume", "ls"]),
                           ("network", ["network", "ls"])):
@@ -246,6 +247,28 @@ COMMIT;
     print("Database stage complete. HOLD for operator review.")
 
 
+def inspect_image(reference):
+    require(re.fullmatch(r"(?:public\.ecr\.aws/)?supabase/postgres@sha256:[a-f0-9]{64}", reference),
+            "use a reviewed Supabase Postgres digest")
+    # Docker Desktop can omit optional keys from Config. Resolve them in Python.
+    image, os_type, config = inspect("image", reference, "Id Os Config")
+    require(isinstance(image, str) and re.fullmatch(r"sha256:[a-f0-9]{64}", image), "invalid image ID")
+    require(isinstance(config, dict), "missing image configuration")
+    variables = config.get("Env")
+    require(isinstance(variables, list) and all(isinstance(x, str) for x in variables),
+            "invalid image environment")
+    require("PGDATA=/var/lib/postgresql/data" in variables and "POSTGRES_USER=supabase_admin" in variables
+            and all(x == "PG_MAJOR=17" for x in variables if x.startswith("PG_MAJOR=")),
+            "expected PG17 and volume-backed PGDATA")
+    volumes = config.get("Volumes")
+    if volumes is None:
+        volumes = {}
+    require(os_type == "linux" and isinstance(volumes, dict)
+            and set(volumes) <= {"/var/lib/postgresql/data"},
+            "unexpected image platform or extra volumes")
+    return image
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--prepare", metavar="IMAGE", help="approved local supabase/postgres@sha256:…")
@@ -256,14 +279,7 @@ def main():
         print(docker("image", "ls", "--digests", "--format", "{{.Repository}}:{{.Tag}} {{.Digest}}",
                      "--filter", "reference=supabase/postgres", "--filter", "reference=public.ecr.aws/supabase/postgres"))
         return
-    require(re.fullmatch(r"(?:public\.ecr\.aws/)?supabase/postgres@sha256:[a-f0-9]{64}", args.prepare),
-            "use a reviewed Supabase Postgres digest")
-    image, os_type, volumes, variables = inspect("image", args.prepare, "Id Os Config.Volumes Config.Env")
-    require("PGDATA=/var/lib/postgresql/data" in variables and "POSTGRES_USER=supabase_admin" in variables
-            and all(x == "PG_MAJOR=17" for x in variables if x.startswith("PG_MAJOR=")),
-            "expected PG17 and volume-backed PGDATA")
-    require(os_type == "linux" and set(volumes or {}) <= {"/var/lib/postgresql/data"},
-            "unexpected image platform or extra volumes")
+    image = inspect_image(args.prepare)
     root = Path(tempfile.mkdtemp(prefix="wa97c.", dir="/private/tmp"))
     print("Private run directory:", root, flush=True)
     export_source(root)
