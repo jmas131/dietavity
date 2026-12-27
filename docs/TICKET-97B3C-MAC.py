@@ -91,14 +91,29 @@ def export_source(root):
         run("tar", "-xf", "-", "-C", str(root), stdin=archive)
     require(not (root / ".env").exists(), "unexpected environment file")
     (root / "evidence.sql").write_bytes((root / "docs/TICKET-97B3C-EVIDENCE.sql").read_bytes())
+    return restore_stream(root)
+
+
+def restore_stream(root):
+    """Keep the pinned files intact and preserve stdin line numbers for psql."""
     schema = (root / "database/schema.sql").read_bytes()
-    pos = -1
+    stream = bytearray(schema)
+    begin, commit = b"BEGIN;", b"COMMIT;"
+    pos = 0
     for name in MIGRATIONS:
         sql = (root / "database/migrations" / name).read_bytes()
-        index = schema.find(sql)
-        require(index > pos and index == schema.rfind(sql), "snapshot drift: " + name)
+        start = schema.find(sql)
+        require(start >= pos and start == schema.rfind(sql), "snapshot drift: " + name)
+        require(sql.startswith(begin + b"\n") and sql.endswith(commit + b"\n"),
+                "unreviewed transaction boundary: " + name)
+        pos = start + len(sql)
+        # psql -1 alone would commit early on each embedded COMMIT.
+        for offset, wrapper in ((start, begin), (pos - 1 - len(commit), commit)):
+            stream[offset:offset + len(wrapper)] = b" " * len(wrapper)
         print("Verified once in snapshot:", name)
-        pos = index
+    require(not re.search(rb"(?im)^[ \t]*(?:BEGIN|COMMIT|ROLLBACK|START TRANSACTION)[ \t]*;", stream),
+            "unexpected transaction control in pinned stream")
+    return bytes(stream)
 
 
 GATEWAY_MODE = "com.docker.network.bridge.gateway_mode_ipv4"
@@ -173,7 +188,155 @@ def create_cluster(root, image, tag):
     return cid
 
 
-def restore(root, cid):
+BOOTSTRAP = """
+SET LOCAL search_path = pg_catalog;
+DO $bootstrap$
+DECLARE missing text;
+BEGIN
+ IF current_setting('server_version_num')::int / 10000 <> 17
+    OR current_setting('wal_level') <> 'logical'
+    OR NOT (SELECT rolsuper FROM pg_roles WHERE rolname=current_user)
+    OR NOT EXISTS (SELECT FROM pg_namespace WHERE nspname='public' AND nspowner='pg_database_owner'::regrole)
+    OR NOT EXISTS (SELECT FROM pg_database WHERE datname=current_database() AND datdba=current_user::regrole)
+    OR NOT EXISTS (SELECT FROM pg_language WHERE lanname='plpgsql')
+ THEN RAISE EXCEPTION 'expected stock PG17, logical WAL, bootstrap authority, template0 and plpgsql'; END IF;
+
+ IF EXISTS (SELECT FROM pg_namespace WHERE nspname NOT IN ('public','information_schema')
+            AND nspname !~ '^pg_')
+    OR EXISTS (SELECT FROM pg_extension WHERE extname <> 'plpgsql')
+    OR EXISTS (SELECT FROM pg_proc WHERE pronamespace='public'::regnamespace)
+    OR EXISTS (SELECT FROM pg_type WHERE typnamespace='public'::regnamespace)
+    OR EXISTS (SELECT FROM pg_publication) OR EXISTS (SELECT FROM pg_event_trigger)
+    OR EXISTS (SELECT FROM pg_roles WHERE rolname IN ('twilio_ledger_audit_view_owner','twilio_ledger_auditor'))
+ THEN RAISE EXCEPTION 'expected pristine template0 and fresh audit namespace'; END IF;
+
+ SELECT string_agg(name, ', ' ORDER BY name) INTO missing
+ FROM unnest(ARRAY['postgres','supabase_admin','supabase_auth_admin','supabase_storage_admin',
+                   'pgbouncer','dashboard_user','anon','authenticated','service_role']) AS required(name)
+ WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname=name);
+ RAISE NOTICE 'wa97c PG %, WAL %, missing stock roles: %, realtime owner present: %',
+    current_setting('server_version'), current_setting('wal_level'), coalesce(missing,'none'),
+    EXISTS (SELECT FROM pg_roles WHERE rolname='supabase_realtime_admin');
+ IF missing IS NOT NULL THEN RAISE EXCEPTION 'missing image roles: %', missing; END IF;
+
+ SELECT string_agg(name, ', ' ORDER BY name) INTO missing
+ FROM unnest(ARRAY['btree_gist','pg_stat_statements','pgcrypto','uuid-ossp','supabase_vault']) AS required(name)
+ WHERE NOT EXISTS (SELECT FROM pg_available_extensions a WHERE a.name=required.name AND a.default_version IS NOT NULL);
+ IF missing IS NOT NULL THEN RAISE EXCEPTION 'missing extension files: %', missing; END IF;
+
+ IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='supabase_realtime_admin') THEN
+    CREATE ROLE supabase_realtime_admin NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE
+        NOREPLICATION NOBYPASSRLS;
+    RAISE NOTICE 'wa97c created owner-only supabase_realtime_admin';
+ ELSIF EXISTS (SELECT FROM pg_roles WHERE rolname='supabase_realtime_admin'
+               AND (rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls))
+    OR EXISTS (SELECT FROM pg_auth_members WHERE 'supabase_realtime_admin'::regrole IN (member,roleid))
+ THEN RAISE EXCEPTION 'unexpected realtime owner attributes or memberships';
+ END IF;
+END $bootstrap$;
+SELECT name, default_version FROM pg_available_extensions
+ WHERE name IN ('btree_gist','pg_stat_statements','pgcrypto','uuid-ossp','supabase_vault') ORDER BY name;
+CREATE EXTENSION btree_gist WITH SCHEMA public;
+"""
+
+
+EVIDENCE = """
+SELECT current_database(), current_user, current_setting('app.wa97c_disposable'),
+       public.commercial_episode_feature_enabled(), current_setting('app.dietavity_commercial_episode_enabled'),
+       current_setting('app.wa_test_payments'),
+       (SELECT count(*) FROM public.wa_checkout_attempts),
+       (SELECT count(*) FROM public.messages),
+       (SELECT count(*) FROM public.commercial_entitlements),
+       to_regprocedure('public.reserve_wa_checkout(uuid,text,text)') IS NOT NULL,
+       to_regprocedure('public.owner_wa_refund(uuid,uuid)') IS NOT NULL,
+       to_regprocedure('public.record_wa_checkout(uuid,uuid,jsonb)') IS NOT NULL,
+       EXISTS (SELECT FROM pg_constraint WHERE conrelid='public.wa_checkout_attempts'::regclass
+               AND conname='wa_oxxo_closure_shape' AND convalidated);
+"""
+EXPECTED = "wa97c_sandbox|supabase_admin|wa97c|f|off|off|0|0|0|t|t|t|t"
+
+
+# The read-only evidence is also an assertion inside the restore transaction.
+VERIFY = """
+DO $verify$
+DECLARE evidence text;
+BEGIN
+ IF EXISTS (SELECT FROM pg_roles WHERE rolname='supabase_realtime_admin'
+            AND (rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls))
+    OR (SELECT typowner FROM pg_type WHERE oid='realtime.action'::regtype)
+       IS DISTINCT FROM 'supabase_realtime_admin'::regrole
+    OR (SELECT pubowner FROM pg_publication WHERE pubname='supabase_realtime')
+       IS DISTINCT FROM 'postgres'::regrole
+    OR (SELECT count(*) FROM pg_event_trigger WHERE evtowner='supabase_admin'::regrole) <> 6
+    OR (SELECT count(*) FROM pg_class WHERE relrowsecurity) <> 56
+    OR (SELECT count(*) FROM pg_class WHERE relforcerowsecurity) <> 20
+    OR NOT EXISTS (SELECT FROM pg_class WHERE oid='public.wa_checkout_attempts'::regclass
+                   AND relowner='supabase_admin'::regrole AND relrowsecurity AND relforcerowsecurity)
+    OR NOT EXISTS (SELECT FROM pg_class WHERE oid='realtime.messages'::regclass
+                   AND relowner='supabase_realtime_admin'::regrole AND relrowsecurity)
+    OR (SELECT relowner FROM pg_class WHERE oid='auth.users'::regclass)
+       IS DISTINCT FROM 'supabase_auth_admin'::regrole
+    OR (SELECT relowner FROM pg_class WHERE oid='storage.objects'::regclass)
+       IS DISTINCT FROM 'supabase_storage_admin'::regrole
+    OR (SELECT relowner FROM pg_class WHERE oid='public.messages'::regclass)
+       IS DISTINCT FROM 'postgres'::regrole
+    OR (SELECT nspowner FROM pg_namespace WHERE nspname='pgbouncer')
+       IS DISTINCT FROM 'pgbouncer'::regrole
+    OR NOT has_schema_privilege('supabase_realtime_admin','realtime','USAGE')
+    OR NOT has_schema_privilege('supabase_realtime_admin','realtime','CREATE')
+    OR NOT has_function_privilege('service_role','public.reserve_wa_checkout(uuid,text,text)','EXECUTE')
+    OR EXISTS (SELECT FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role')
+               AND (has_table_privilege(oid,'public.wa_checkout_attempts','SELECT,INSERT,UPDATE,DELETE')
+                 OR has_function_privilege(oid,'public.owner_wa_refund(uuid,uuid)','EXECUTE')))
+ THEN RAISE EXCEPTION 'sandbox ownership, privileges or row security drift'; END IF;
+ SELECT checks::text INTO evidence FROM (
+""" + EVIDENCE.strip().removesuffix(";") + """
+ ) AS checks;
+ IF evidence IS DISTINCT FROM '(""" + EXPECTED.replace("|", ",") + """)' THEN
+    RAISE EXCEPTION 'sandbox gates, empty ledgers or payment contract failed';
+ END IF;
+END $verify$;
+"""
+
+
+def restore_snapshot(root, args, marker, schema):
+    require(re.fullmatch(r"[0-9a-f]{48}", marker), "wrong run marker format")
+    guard = f"""
+DO $$ BEGIN
+ IF current_database() <> 'wa97c_sandbox' OR current_user <> 'supabase_admin'
+    OR current_setting('app.wa97c_run',true) IS DISTINCT FROM '{marker}'
+    OR current_setting('app.wa97c_disposable',true) IS DISTINCT FROM 'wa97c'
+    OR current_setting('app.wa_test_payments',true) IS DISTINCT FROM 'off'
+    OR current_setting('app.dietavity_commercial_episode_enabled',true) IS DISTINCT FROM 'off'
+    OR EXISTS (SELECT FROM pg_tables WHERE schemaname='public')
+ THEN RAISE EXCEPTION 'wrong, enabled or populated database'; END IF;
+END $$;
+"""
+    log = root / "restore.log"
+    command = args + ["--single-transaction", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose",
+                      "-c", guard, "-c", BOOTSTRAP, "-c", "SELECT 'wa97c:schema'",
+                      "-f", "-", "-c", "SELECT 'wa97c:verify'", "-c", VERIFY]
+    with log.open("x") as output:
+        result = subprocess.run(command, input=schema, stdout=output, stderr=subprocess.STDOUT)
+    if result.returncode:
+        report = log.read_text(errors="replace")
+        phase = "prerequisites"
+        if "wa97c:schema" in report:
+            phase = "schema"
+        if "wa97c:verify" in report:
+            phase = "validation/commit"
+        # Keep SQL, values and verbose error context in the run-private log.
+        failure = re.search(r"(?m)^(?:psql:<stdin>:(\d+): )?(?:ERROR|FATAL):\s+([A-Z0-9]{5}):", report)
+        if failure:
+            phase += " SQLSTATE " + failure[2]
+            if failure[1]:
+                phase += " schema.sql:" + failure[1]
+        raise SystemExit(f"BLOCKED: {phase}, psql/exec exit {result.returncode}. "
+                         f"Inspect {log} privately. Quarantine this run, do not replay.")
+    print("Committed guarded schema and payment checks. Private log:", log)
+
+
+def restore(root, cid, schema):
     # Use the immutable container ID for every statement, including the restore.
     marker = secrets.token_hex(24)
     docker("exec", "-i", cid, "psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-U", "supabase_admin",
@@ -181,7 +344,6 @@ def restore(root, cid):
 DO $$ BEGIN
  IF current_user <> 'supabase_admin' OR current_setting('server_version_num')::int / 10000 <> 17
     OR NOT (SELECT rolsuper FROM pg_roles WHERE rolname=current_user)
-    OR NOT EXISTS (SELECT FROM pg_roles WHERE rolname='service_role')
  THEN RAISE EXCEPTION 'Supabase PG17 bootstrap required'; END IF;
 END $$;
 \\getenv pass POSTGRES_PASSWORD
@@ -215,35 +377,13 @@ ALTER DATABASE wa97c_sandbox SET app.dietavity_commercial_episode_enabled = 'off
         time.sleep(1)
     else:
         raise SystemExit("BLOCKED: container-local SCRAM authentication failed")
-    guard = f"""
-DO $$ BEGIN
- IF current_database() <> 'wa97c_sandbox' OR current_user <> 'supabase_admin'
-    OR current_setting('app.wa97c_run',true) IS DISTINCT FROM '{marker}'
-    OR EXISTS (SELECT FROM pg_tables WHERE schemaname='public')
- THEN RAISE EXCEPTION 'wrong or populated database'; END IF;
-END $$;
-"""
-    with (root / "restore.log").open("w") as log, (root / "database/schema.sql").open("rb") as schema:
-        subprocess.run(args + ["-c", guard, "-c", "CREATE EXTENSION IF NOT EXISTS btree_gist;",
-                               "-f", "-"], stdin=schema, stdout=log, stderr=subprocess.STDOUT, check=True)
-    check_isolation((root / "network.id").read_text(), root.name, cid)
-    result = run(*args, input="""
-BEGIN READ ONLY;
-SELECT current_database(), current_user, current_setting('app.wa97c_disposable'),
-       public.commercial_episode_feature_enabled(), current_setting('app.dietavity_commercial_episode_enabled'),
-       current_setting('app.wa_test_payments'),
-       (SELECT count(*) FROM public.wa_checkout_attempts),
-       (SELECT count(*) FROM public.messages),
-       (SELECT count(*) FROM public.commercial_entitlements),
-       to_regprocedure('public.reserve_wa_checkout(uuid,text,text)') IS NOT NULL,
-       to_regprocedure('public.owner_wa_refund(uuid,uuid)') IS NOT NULL,
-       to_regprocedure('public.record_wa_checkout(uuid,uuid,jsonb)') IS NOT NULL,
-       EXISTS (SELECT FROM pg_constraint WHERE conrelid='public.wa_checkout_attempts'::regclass
-               AND conname='wa_oxxo_closure_shape' AND convalidated);
-COMMIT;
-""")
+    network = (root / "network.id").read_text()
+    check_isolation(network, root.name, cid)
+    restore_snapshot(root, args, marker, schema)
+    check_isolation(network, root.name, cid)
+    result = run(*args, input="BEGIN READ ONLY;\\n" + EVIDENCE + "\\nCOMMIT;")
     print(result)
-    require(result == "wa97c_sandbox|supabase_admin|wa97c|f|off|off|0|0|0|t|t|t|t", "restore evidence")
+    require(result == EXPECTED, "post-commit restore evidence")
     print("Database stage complete. HOLD for operator review.")
 
 
@@ -282,10 +422,10 @@ def main():
     image = inspect_image(args.prepare)
     root = Path(tempfile.mkdtemp(prefix="wa97c.", dir="/private/tmp"))
     print("Private run directory:", root, flush=True)
-    export_source(root)
+    schema = export_source(root)
     tag = LABEL + "=" + root.name
     cid = create_cluster(root, image, tag)
-    restore(root, cid)
+    restore(root, cid, schema)
 
 
 if __name__ == "__main__":

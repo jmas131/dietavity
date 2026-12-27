@@ -304,7 +304,7 @@ Docker administrator and host access remain trusted. Hold if another administrat
 
 PR #32 source pin `d333d874808d2f98be3fa2b45c8277852460bf72`. Use the [Mac database helper](TICKET-97B3C-MAC.py) from this review packet in the PR #32 worktree. It uses Docker directly for internal networking, a single fresh mount and ID checks before startup. Supabase CLI 2.117.0 stays idle. A1 needs Git, Python 3.9+, Docker Desktop 29.8.0 and the cached image with its own psql client. Node 20.20.2 is available for later stages. No shadow server, API, Studio, editor, provider credentials or linked Supabase project are needed.
 
-**Read-only inventory.** Start at the PR checkout root in a clean Mac terminal. Use the local branch corresponding to the current draft. The helper verifies that the checkout equals the remote draft PR head, descends from the source pin and differs from it only in this runbook, the Mac helper and its [offline regression test](../test/ticket-97b3c-mac.test.js). The restore reads the pinned application tree. A source change requires fresh review. Keep the review files clean. Run without shell tracing. Repeat the inventory from the pushed revision because the previous check covered host ports under the earlier procedure.
+**Read-only inventory.** Start at the PR checkout root in a clean Mac terminal. Use the local branch corresponding to the current draft. The helper verifies that the checkout equals the remote draft PR head, descends from the source pin and differs from it only in this runbook, the Mac helper and its [offline regression test](../test/ticket-97b3c-mac.test.js). The restore reads the pinned application tree. A source change requires fresh review. Keep the review files clean. Run without shell tracing. The successful inventory predates this correction. Repeat it after retiring the failed run, so the helper checks the new PR head and verifies the namespace is free.
 
 ```bash
 (
@@ -338,7 +338,28 @@ The [empty restore](SCHEMA-RESTORATION.md) verifies each entire migration exactl
 2. `20261225_ticket_97b3b_review.sql`
 3. `20261226_ticket_97b3c_oxxo_terminal_failure.sql`
 
-The snapshot includes 97B.2B. The helper verifies the container's volume, network and absence of host bindings, creates the database from template0 by container ID, sets the disposable marker and both gates off, and matches a random per-run marker over authenticated container loopback in the same psql session used for restore. It installs `btree_gist` then loads the snapshot once with error-stop. Replaying separate migration files would duplicate schema changes.
+The snapshot includes 97B.2B. The helper verifies the container's volume, network and absence of host bindings, creates the database from template0 by container ID, sets the disposable marker and both gates off, and matches a random per-run marker over authenticated container loopback in the same psql session used for restore. It restores the snapshot once under the guarded transaction below.
+
+#### Restore prerequisites and failure handling
+
+The operator verified isolation, the three migration matches, startup and SCRAM, then confirmed that `supabase_realtime_admin` was absent at line 278. The rest of the operator's role inventory and the exact image digest are unconfirmed. The [standalone PG17 build](https://github.com/supabase/postgres/blob/develop/Dockerfile-17) installs cluster roles during image initialization. The helper creates the target from `template0`, so the image's populated `postgres` database never supplies schemas, publications or application ACLs. Use the actual cluster catalogs as the final check. The private log records PG and extension versions, missing stock role names and the Realtime role decision.
+
+| Pinned dependency | Required state and handling |
+|---|---|
+| Administrative session | Existing PG17 `supabase_admin` owns the new database. The guarded restore needs the image's existing superuser authority for ownership transfers, event triggers, restricted extension DDL and roles. Require logical WAL for the publication, `pg_database_owner` owning the pristine `public` schema, `plpgsql`, SQL, UTF-8, C collation support and psql with `\restrict` and `\unrestrict` support (17.6+ in the 17 series). The dump came from 17.6 using pg_dump 18.4. It uses pg_catalog and information_schema from template0. The snapshot defines auth, extensions, graphql, graphql_public, pgbouncer, realtime, storage, vault and twilio_audit itself. |
+| Native owners | `postgres` owns `extensions`, historical objects and the `supabase_realtime` publication. `pgbouncer` owns its schema. `supabase_admin` owns auth, graphql, graphql_public, realtime, storage, vault, six event triggers and new application objects. `supabase_auth_admin` and `supabase_storage_admin` own their respective types, routines and relations. Default ACLs also name postgres, supabase_admin and supabase_auth_admin. Require these existing identities. [Auth](https://github.com/supabase/postgres/blob/develop/migrations/db/init-scripts/00000000000001-auth-schema.sql) · [Storage](https://github.com/supabase/postgres/blob/develop/migrations/db/init-scripts/00000000000002-storage-schema.sql) · [Pooler](https://github.com/supabase/postgres/blob/develop/ansible/files/pgbouncer_config/pgbouncer_auth_schema.sql) |
+| Native grant targets | Require `anon`, `authenticated`, `service_role` and `dashboard_user`. Keep existing image attributes and memberships. `PUBLIC` is PostgreSQL's privilege group. The local helper never creates a substitute for an API principal. [Base roles](https://github.com/supabase/postgres/blob/develop/migrations/db/init-scripts/00000000000000-initial-schema.sql) · [Dashboard](https://github.com/supabase/postgres/blob/develop/migrations/db/init-scripts/00000000000003-post-setup.sql) |
+| Standalone gap | `supabase_realtime_admin` first receives `realtime.action` at line 278, followed by the other four type definitions, 15 functions and two tables. The realtime schema itself stays with `supabase_admin`. Create only the missing cluster owner with NOLOGIN, NOINHERIT, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOREPLICATION and NOBYPASSRLS. No password, memberships or helper grants. Accept an existing unprivileged owner only after checking its attributes and both membership directions. The pinned grants provide schema rights. |
+| Snapshot-managed and conditional roles | Require the audit roles absent on a fresh cluster. The dump defines `twilio_ledger_audit_view_owner` and `twilio_ledger_auditor` itself, including the passwordless audit login, view grants, policy, temporary SET membership and revocation. `supabase_functions_admin` occurs only in the dormant pg_net event-handler body. No pg_net installation, HTTP requests, additional service accounts or external listeners are needed. |
+| Extensions | Require all five control files and compatible libraries. Install `btree_gist` in public for the temporal GiST exclusion constraint. Let the snapshot install `pg_stat_statements`, `pgcrypto` and `uuid-ossp` in extensions and `supabase_vault` in vault. Restore requires compatible PG17 statistics signatures and Vault crypto, secret creation, updates, secrets and decrypted-secrets ACL targets. Missing symbols or dependencies fail at their original DDL line. Keep the stock statistics preload for runtime use. GraphQL, cron, net and PostgREST hook definitions need no live service at restore. Leave the publication, schemas, default privileges and policies to the dump. |
+
+**Atomicity.** The pinned snapshot contains three explicit outer `BEGIN;` / `COMMIT;` pairs, one per payment migration. [psql's single-transaction option](https://www.postgresql.org/docs/17/app-psql.html#APP-PSQL-OPTION-SINGLE-TRANSACTION) alone allows embedded commits. The helper verifies the exact ordered migration bytes and replaces just those six wrapper statements with equal-width whitespace in memory. It keeps source files, SQL bodies, ownership, ACLs, RLS, dump restrictions and line numbers intact. Unexpected boundaries block allocation. The pinned DDL supports one transaction, including the publication, all six event triggers and the original grants, revocations and RLS clauses. The target guard, prerequisite inventory, owner creation, GiST extension, entire SQL stream and pre-commit checks share `--single-transaction` and `ON_ERROR_STOP=1`. Replaying migration files separately would duplicate changes.
+
+The checks cover representative owners, the publication and six event triggers, 56 RLS-enabled relations including 20 forced, the payment table, restricted RPC privileges, validated terminal constraint, empty ledgers and both gates off. A fresh read-only session repeats the evidence after commit. Database creation, password/SCRAM configuration and disabled database settings precede the transaction. A SQL error before commit rolls the restore back. A lost commit acknowledgement or failed post-commit check leaves the outcome uncertain. Quarantine either failure and avoid in-place retries.
+
+On failure read the restricted `restore.log` privately. Record only phase, SQLSTATE, schema line if available and a redacted prerequisite name. A bootstrap error identifies missing stock roles or extension files before the schema stream. A line in `<stdin>` maps to the same line of the pinned schema. Connection loss or a commit-stage error requires review even if a later probe looks healthy. Never send SQL bodies, server context, run markers, credentials or full Docker inspections as evidence.
+
+**Independent local SQL evidence.** A private Unix-socket PG17.6 process with TCP disabled, synthetic stock-role fixtures, logical WAL and Vault 0.3.2 reproduced the original missing-owner error at line 278. The corrected helper's SQL restored the full pinned schema and produced the expected row. Separate negative runs rejected a wrong marker and a missing stock role. Injected errors at line 278, after the last payment migration and during pre-commit validation rolled back the new Realtime owner, payment table, audit login, GiST extension, auth schema and event triggers. Qualification of the operator’s exact image, its bootstrap catalog and the fresh Mac retry remains pending.
 
 **Stop for operator review.** Require the following read-only result and the completion line. The fields cover database, owner, disposable marker, effective commercial policy, both settings, zero attempts/messages/entitlements, reservation, owner refund, payment recording and validated terminal closure constraint.
 
@@ -347,6 +368,90 @@ wa97c_sandbox|supabase_admin|wa97c|f|off|off|0|0|0|t|t|t|t
 ```
 
 Hold on any unexpected listener, member, mount, failed SCRAM check, missing role or extension, interrupted restore or output mismatch. Record the failing step and new run IDs privately. Leave partial resources quarantined for review. Another run must pass fresh checks. The DB checkpoint ends here. O4 and all integrated tests remain pending.
+
+#### Operator-only retirement of the failed line-278 run
+
+**Review instructions only.** This procedure targets the old database-only run at PR revision `891b7ac`. It requires a second reviewer to match the operator’s original inventory, the exact failed-run path, full recorded DB and bridge IDs, label, image ID and inspected volume creation time. Take exclusive control of the sandbox namespace. A name or timestamp alone is insufficient. Keep the previous inventory and redacted failure outside the run directory. An incomplete record, a replacement, an extra member, a foreign mount, an unexpected editor, missing failure evidence or a Docker context mismatch means **stop**. Leave Ticket 98KD, every historical volume, all other stacks and all cached images in place.
+
+The following is a **manual operator block after disposal approval only**. Run in a clean Mac terminal at the updated PR head. The confirmation requires the original run directory basename and both full IDs. First inspect privately and compare all three lines before typing the confirmation. It uses only ownership metadata, the single expected mount and isolation settings. It never displays container environments. A volume has no immutable Docker ID, so require exclusive access and revalidate its label, driver, creation time and zero remaining attachments immediately before removal.
+
+```bash
+(
+  set -eu
+  set +x
+  cd "$(git rev-parse --show-toplevel)"
+  printf 'Original failed A1 private directory: '
+  IFS= read -r failed97
+  python3 -I - "$failed97" <<'OPERATOR'
+import os, re, runpy, sys
+from pathlib import Path
+m = runpy.run_path('docs/TICKET-97B3C-MAC.py')
+docker, inspect, require = m['docker'], m['inspect'], m['require']
+require(not any(key.startswith('DOCKER_') for key in os.environ), 'clean shell required')
+require(m['run']('docker', 'context', 'show') == m['CONTEXT'], 'wrong active context')
+require(docker('context', 'inspect', m['CONTEXT'], '--format', '{{.Endpoints.docker.Host}}')
+        == 'unix://' + str(Path.home() / '.docker/run/docker.sock'), 'wrong endpoint')
+root = Path(sys.argv[1])
+require(root.parent == Path('/private/tmp') and re.fullmatch(r'wa97c\.[a-z0-9_]{8}', root.name)
+        and root.is_dir() and root.resolve() == root and root.stat().st_uid == os.getuid()
+        and root.stat().st_mode & 0o077 == 0, 'wrong private directory')
+for file in ('db.id', 'network.id', 'restore.log'):
+    require((root / file).is_file() and not (root / file).is_symlink(), 'missing run evidence')
+cid = (root / 'db.id').read_text().strip()
+net = (root / 'network.id').read_text().strip()
+require(all(re.fullmatch('[0-9a-f]{64}', i) for i in (cid, net)), 'full IDs required')
+require(re.search(r':278:.*ERROR:.*role "supabase_realtime_admin" does not exist',
+                  (root / 'restore.log').read_text(errors='replace')), 'wrong failed restore')
+vol, key = m['DATA'], m['LABEL']
+
+def check_volume():
+    labels, driver, opts, created = inspect('volume', vol, 'Labels Driver Options CreatedAt')
+    require(labels and labels.get(key) == root.name and driver == 'local' and not opts and created,
+            'storage mismatch')
+    return created
+
+def check_objects():
+    identity, name, labels, mounts, bindings, networks, image = inspect(
+        'container', cid, 'Id Name Config.Labels Mounts HostConfig.PortBindings NetworkSettings.Networks Image')
+    require(identity == cid and name == '/' + m['DB'] and labels.get(key) == root.name and not bindings,
+            'container mismatch')
+    require(len(mounts) == 1 and mounts[0]['Type'] == 'volume' and mounts[0]['Name'] == vol
+            and mounts[0]['Destination'] == '/var/lib/postgresql/data', 'wrong storage')
+    require(len(networks) == 1 and next(iter(networks.values()))['NetworkID'] == net,
+            'network mismatch')
+    require(inspect('network', net, 'Name')[0] == m['NET'], 'unexpected bridge')
+    m['check_bridge'](net, root.name, {cid})
+    require(docker('ps', '-aq', '--no-trunc', '--filter', 'volume=' + vol) == cid,
+            'unrelated storage consumer')
+    require(docker('ps', '-aq', '--no-trunc', '--filter', 'label=' + key + '=' + root.name) == cid,
+            'extra run container')
+    return image, check_volume()
+
+before = check_objects()
+print(root.name, cid, before[0])
+print(m['NET'], net)
+print(vol, before[1])
+with open('/dev/tty') as tty:
+    print('After independent comparison enter RETIRE <run basename> <full DB ID> <full bridge ID>:', flush=True)
+    require(tty.readline().strip() == f'RETIRE {root.name} {cid} {net}', 'hold')
+require(check_objects() == before, 'identity changed during review')
+docker('stop', '--time', '60', cid)
+require(inspect('container', cid, 'State.Status')[0] == 'exited', 'hold stopped DB')
+docker('rm', cid)
+m['check_bridge'](net, root.name, set())
+require(check_volume() == before[1] and not docker('ps', '-aq', '--filter', 'volume=' + vol),
+        'volume changed or still attached')
+docker('volume', 'rm', vol)
+m['check_bridge'](net, root.name, set())
+docker('network', 'rm', net)
+print('Failed run retired. Preserve private evidence until sign-off.')
+OPERATOR
+)
+```
+
+If the failed DB is already stopped and its endpoint membership cannot be verified, keep it quarantined for manual review. Never start it just to pass a check. On an interrupted disposal, stop and reconcile the recorded IDs. Never use project-wide stops, a reset, wildcard deletion, force removal or pruning. Retire the private run folder separately after evidence handoff using Finder and its exact reviewed path.
+
+**Fresh retry after independent approval.** Fetch the correction into the PR #32 checkout. Verify the clean head, compare Ticket 98KD and historical resource identities to the original inventory, and run the read-only inventory block above. Require the three names free, the approved local image digest unchanged and a new private directory, label, container ID, network ID, empty volume and credentials. Run the database creation block once. Compare isolation, SCRAM, prerequisites, the private commit result and the read-only evidence below. Hold for review with both gates off. Avoid resuming the failed database, sharing its storage or credentials, importing workflows or contacting providers.
 
 **Later approved handoff only.** In a clean Bash 5 shell on the same Mac, reconnect using the successful run directory. Check ownership and identity before the later blocks. Keep the restricted PG environment for the companion SQL.
 
@@ -774,6 +879,6 @@ Stop immediately on any account mismatch, unexpected checkout or send, unauthori
 
 Close remaining open sandbox Sessions through the approved Stripe sandbox controls. A voucher remains a potential payment after Checkout completes. Preserve the isolated worker state securely until delayed outcomes are resolved or responsibility is formally handed off. Archive only run-created test Prices, then their Product. Retain only approved opaque refund references. Leave the Twilio Sandbox from the tester device and remove only that test registration. Revoke the run-specific credentials, remove only this run's TLS path mappings and dispose of the browser profile. Existing shared infrastructure and pre-existing sandbox catalog entries stay with their owners.
 
-**Mac review hold.** Retain the private directory and the run-specific IDs from A1. No teardown is authorized at this checkpoint. The CLI does not own these containers. Avoid project-wide stop commands, cleanup by name, volume pruning and reset operations. A separately approved disposal must compare the pinned local context, recorded full IDs and matching run labels, local volume ownership, mounts and complete network membership with the original inventory. Stop on any mismatch or unexpected attachment. After evidence handoff, retire only that run's confirmed editor and DB by ID, then its verified detached volumes, empty run-owned bridges and private directory. Keep all pre-existing resources, including Ticket 98KD and historical volumes, outside disposal.
+**Mac review hold.** Retain the private directory and the run-specific IDs from A1. Failed A1 line-278 disposal follows the separately reviewed procedure above. All other disposal stays on hold. The CLI does not own these containers. Avoid project-wide stop commands, cleanup by name, volume pruning and reset operations. A separately approved disposal must compare the pinned local context, recorded full IDs and matching run labels, local volume ownership, mounts and complete network membership with the original inventory. Stop on any mismatch or unexpected attachment. After evidence handoff, retire only that run's confirmed editor and DB by ID, then its verified detached volumes, empty run-owned bridges and private directory. Keep all pre-existing resources, including Ticket 98KD and historical volumes, outside disposal.
 
 Use the approved encrypted evidence store **outside** the temporary root. For each row record the case, UTC start/end, revision, runtime digest, masked account and endpoint aliases, sender/recipient consent check, API version, enabled events, attempt tag, before/after counts, signature response and node-count delta, Stripe outcome, entitlement timestamps, notice state, matched provider result, legacy diff, operator, reviewer and PASS / FAIL / BLOCKED. Include no health details, bodies, phone numbers, URLs carrying state, signatures, API keys, execution payloads, PAN, vouchers, bank details or signing/static data. Destroy any ephemeral logs after redaction. Report any surviving endpoint or assertion mismatch immediately. The final action is independent operator review. No merge, activation decision or live rollout.
