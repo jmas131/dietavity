@@ -60,7 +60,8 @@ def preflight():
     run("git", "merge-base", "--is-ancestor", PIN, head)
     changed = run("git", "diff", "--no-renames", "--name-only", PIN, head).splitlines()
     require(set(changed) <= {"docs/TICKET-97B3C-MAC.py", "docs/TICKET-97B3C-SANDBOX-RUNBOOK.md",
-                             "test/ticket-97b3c-mac.test.js"},
+                             "test/ticket-97b3c-mac.test.js", "docs/TICKET-97B3C-N8N.cjs",
+                             "test/ticket-97b3c-n8n.test.js"},
             "application snapshot changed since review")
     for kind, command in (("container", ["ps", "-a"]), ("volume", ["volume", "ls"]),
                           ("network", ["network", "ls"])):

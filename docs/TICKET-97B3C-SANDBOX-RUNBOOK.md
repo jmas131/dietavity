@@ -14,15 +14,13 @@ The commercial policy evaluated to false, both settings were off, and the snapsh
 
 ### Next review · isolated n8n and Stripe sandbox
 
-**Current status: planning only.** Use the updated PR checkout for the reviewed instructions. The existing private directory contains the pinned application export. Keep the two separate. The following handoff grants no authority to start containers, attach networks, change roles, publish workflows, contact providers or change either gate.
+**Current status: A2 operator packet prepared, offline image run pending review.** Use the updated PR checkout for the reviewed instructions. The existing private directory contains the pinned application export. Keep the two separate. The following handoff grants no authority to start containers, attach networks, change roles, publish workflows, contact providers or change either gate.
 
 | Checkpoint | Operator preparation and acceptance criteria | Hold condition |
 |---|---|---|
-| Reconnect to the preserved run | After approval, use the [read-only handoff](#preserved-database-handoff) with the original inventory. Compare the recorded DB and bridge IDs, label, sole member, isolated gateway, no published ports, local SCRAM and the two off settings. | Any identity, membership, gate or baseline drift. Quarantine and review. |
-| Isolated editor | Review the cached n8n 2.50.12 digest, separate empty editor storage, loopback UI, encryption key custody, egress allowlist, private TLS route and callback path with a second operator. Keep PostgreSQL on its one internal bridge. Only the editor can join the two reviewed bridges. | Missing egress control, shared credentials or resources, or a route to production or legacy fulfillment. |
-| Offline import review | Review the three inactive copies in A2 and their hashes before any provider binding. Record the credential map and the direct DB role matrix. Review the proposed Stripe Sandbox account, signing-secret custody and one-time catalog mapping. Defer all credential tests and provider calls. Keep account and endpoint identifiers private. | Missing private API dependencies block the Sales path. Keep every workflow unpublished and all Test Step, Listen, manual execution, credential probes and provider writes on hold. |
-| Separate transport approval | After explicit sandbox authorization, follow section B with both gates off. Verify invalid and valid signatures, restart behavior, actual event registration, async support and the fallback. Capture redacted evidence of database wake-up and duplicate handling. | Acknowledgement alone is insufficient. Stop on any unexpected destination, listener, subscription or provider change. |
-| Separate integrated payment approval | Require a distinct decision before section C. Plan card and voucher checkout, delayed success and failure, same-customer repurchase, lost webhook recovery, delivery limits, refunds and legacy isolation. | Integrated Stripe and messaging tests are pending. Both flags stay off during preparation. Commercial release remains blocked pending independent review. |
+| [A2 offline](#a2--offline-n8n-runtime-qualification) | Independent review, local approved artifact, Docker network none, private storage, no credentials or integrations. Start with the offline plan below. | Hold before operator execution. Record actual runtime evidence separately from local regressions. |
+| A3 connected design | Separate review of network, signing, restricted role scope and the disposable account before any connectivity. | Missing routing or credentials. Preserve the sealed A2 instance and A1 state. |
+| B and C | Distinct approvals for transport and integrated sandbox payment exercises. | Both commercial gates off, no publication and no provider activity. |
 
 **Launch remains blocked pending O4.** The operator observed terminal voucher expiry with a complete, unpaid Checkout Session. The draft now checks authenticated evidence for that state. A provider-only observation cannot establish that the application releases the correct reservation or handles late settlement. Require independent review and [O4](#o4--required-repurchase-proof) in the isolated integrated sandbox.
 
@@ -32,12 +30,14 @@ This is a plan for a named sandbox operator and an independent observer. Prepara
 
 | Stage | Entry condition | Exit evidence |
 |---|---|---|
-| A · Prepare | Isolated local project, pinned source, synthetic data | Both gates off, empty restored database, reviewed inactive imports, no provider traffic |
+| A1 · Database | Isolated local project, pinned source, synthetic data | Operator PASS, commercial and test-payment gates off |
+| A2 · Offline qualification | Independent review of this packet | Runtime health, JavaScript runner, installed Trigger and three unpublished round trips |
+| A3 · Later integration | Separate network and credential review | Reviewed test-only bindings and approved isolation, gates off |
 | B · Prove transport | Separate approval for isolated accounts, registration and sandbox traffic | Invalid signatures rejected, valid signatures accepted across restart, actual event set and fallback recorded |
 | C · Prove checkout | Separate authorization for **both** gates in this sandbox only, fresh identity and agreed message budget | Payment, access, delivery and historical isolation evidence for every row below |
 | D · Close | Every stop, failure or completion | Provider endpoints removed, stack disposed, redacted evidence and exceptions submitted |
 
-**Navigation** · [OXXO evidence first](#oxxo-first--collect-provider-evidence-with-enforcement-off) · [Local preflight](#a1--freeze-the-boundaries) · [Bindings](#a2--import-and-bind-still-inactive) · [Signature checks](#b--signature-and-subscription-qualification) · [Evidence](#take-evidence-before-and-after-each-transition) · [Case matrix](#settlement-and-delivery-matrix) · [Repurchase gate](#o4--required-repurchase-proof) · [Cleanup](#d--stop-evidence-handoff-and-cleanup).
+**Navigation** · [OXXO evidence first](#oxxo-first--collect-provider-evidence-with-enforcement-off) · [Local preflight](#a1--freeze-the-boundaries) · [Bindings](#a2--offline-n8n-runtime-qualification) · [Signature checks](#b--signature-and-subscription-qualification) · [Evidence](#take-evidence-before-and-after-each-transition) · [Case matrix](#settlement-and-delivery-matrix) · [Repurchase gate](#o4--required-repurchase-proof) · [Cleanup](#d--stop-evidence-handoff-and-cleanup).
 
 ## OXXO first · collect provider evidence with enforcement off
 
@@ -511,19 +511,126 @@ db97() {
 db97 -i -f - < "$R/evidence.sql"
 ```
 
-**Review boundary.** Verify the evidence matches the operator baseline and both gates remain off. Stop before editor setup. Every provisioning, registration, testing and teardown block below requires its own approval. Operations on the preserved database or its Docker resources remain on hold.
+**Review boundary.** Verify the evidence matches the operator baseline and both gates remain off. Offline A2 has its own release below. Every provisioning, registration, testing and teardown block below requires its own approval. Operations on the preserved database or its Docker resources remain on hold.
 
-### Isolated n8n 2.50.12
+## A2 · Offline n8n runtime qualification
 
-The database-only checkpoint ends before this section. Resume only after separate review of a fresh editor network named `wa97c_editor_net` with sandbox-only outbound controls. The operator must first confirm the name is unused and provision that bridge with the run label under the approved network policy. Hold here if it is missing or unverified. Keep the DB exclusively on the internal bridge. The editor joins both bridges and publishes only its loopback UI. Require a locally cached operator-approved digest for this exact build. The old Ticket 96B template documents the isolation pattern but pins a different runtime. Start with an empty n8n home and separate internal SQLite store. Use the sandbox-only public HTTPS origin backed by the existing path-restricted reverse proxy. Keep editor access private. Expose only the registered webhook paths, preserve original bytes and signature headers, disable request logging and authenticate Twilio callbacks. Never expose the editor, REST API, test paths or database to the tunnel.
+**HOLD for independent review before the operator runs Docker.** A1 remains **PASS**. This is a new SQLite-only editor instance. Keep the existing DB directory, its sole-member bridge, Gate 1 and Gate 2, Ticket 98KD and historical resources intact. The [offline helper](TICKET-97B3C-N8N.cjs) reads only the original directory identity, `db.id` and `network.id` plus selected Docker inventory fields for A1. It never opens a PostgreSQL connection, edits a run file, enters the DB container, uses an existing editor volume or attaches anything to the DB network. The application export remains at the A1 source pin.
+
+### A2.0 · Operator packet and offline plan
+
+Use a clean, native Apple Silicon terminal, Node 20+ and the reviewed PR worktree on the Mac. Require the branch objects locally, including the A1 application pin and the reviewed PR head. Verify the qualification commit out of band. Avoid partial clones, shell tracing, remote forwarding, automatic image resolution and switching Docker contexts. The following commands use local files and Git objects only. None of the A2 commands calls a registry or a provider. Run from the checkout, outside the preserved directory.
+
+```bash
+set -eu
+set +x
+umask 077
+cd "$(git rev-parse --show-toplevel)"
+test -z "$(git status --porcelain)"
+git log -1 --format='%H %s'
+node --version
+node --test test/ticket-97b3c-n8n.test.js test/ticket-97b3b-payments.test.js
+node docs/TICKET-97B3C-N8N.cjs plan
+```
+
+Require source SHA-256s and exact static counts for Sales (263 nodes / 298 edges), legacy Checkout Sandbox (27 / 28) and WhatsApp Payments (20 / 20). The helper compares each original to the Git blob at the application pin, checks inactivity, node uniqueness, typed edges and ports, parses JavaScript without evaluating it, verifies both legacy exclusions, the Sales reservation, three literal events, the terminating wake branch, one idempotent Checkout POST, bounded Stripe reads, one-minute recovery schedules and the notice path. The historical offline tests exercise payment projection and legacy routing against synthetic inputs. A plan result provides source evidence only.
+
+### A2.1 · Operator commands after review
+
+| Input | Required value |
+|---|---|
+| Docker Desktop | Local `desktop-linux`, server `29.8.0`, clean terminal with no Docker overrides |
+| Cached artifact | `docker.n8n.io/n8nio/n8n@sha256:c3bbd8f0b599f729a494b6110e82f37ea7c3e3853ead29987942e9d5f5ef8efc` |
+| Runtime | `linux/arm64`, CLI and installed package `2.50.12` |
+| Existing run | `/private/tmp/wa97c.z592njb1` under local owner control, matching original IDs, labels, sole DB membership, unchanged isolation and no DB host mapping |
+| New resources | One uniquely labeled `wa97c_a2_<random>` container and a fresh matching named volume at `/home/node/.n8n`. Temporary scratch is RAM-backed. Only the new editor writes its storage. |
+
+**After explicit operator release of offline A2 only**, use these blocks one at a time from the same checkout. The first checks only the active local context, server and cached image identity. Compare the digest, OS and architecture to the table. An image ID is a separate identifier from the repository digest. If the cached digest cannot be resolved, hold for independent image review. No pull or fallback is included.
+
+```bash
+(
+  set -eu
+  test "$(docker context show)" = desktop-linux
+  test "$(docker --context desktop-linux version --format '{{.Server.Version}}')" = 29.8.0
+  image97='docker.n8n.io/n8nio/n8n@sha256:c3bbd8f0b599f729a494b6110e82f37ea7c3e3853ead29987942e9d5f5ef8efc'
+  docker --context desktop-linux image inspect "$image97" \
+    --format '{{.Id}} {{.Os}}/{{.Architecture}} {{json .RepoDigests}}'
+)
+```
+
+**One fresh offline start.** The helper verifies local context, image and A1 isolation. It refuses existing A2 names and uses only the matching local image ID with `--pull=never`. It creates dedicated storage and one non-root, read-only-rootfs container with all capabilities dropped, no new privileges, restart disabled, `--network none`, no host bindings, no host mounts, no daemon socket and no forwarded credentials. The isolated editor generates its own encryption material in the fresh volume. Keep that volume private. There is no host UI or inbound tunnel. Diagnostic reporting, update checks, community installs and execution retention are disabled. The only HTTP probes run on the container’s own loopback. [Docker network none](https://docs.docker.com/engine/network/drivers/none/) · [n8n isolation](https://docs.n8n.io/hosting/configuration/configuration-examples/isolation/)
+
+```bash
+(
+  set -eu
+  set +x
+  umask 077
+  node docs/TICKET-97B3C-N8N.cjs qualify
+)
+```
+
+Record the new volume name and full 64-character container ID privately. The startup gate keeps the editor stopped while the helper verifies the CLI and package versions, checks the installed Stripe implementation and node catalog, performs an inactive CLI import and checks the stored records. Only a clean inventory releases the editor process. Allow five minutes for the CLI stage and another 150 seconds for registration. A stage failure prints HOLD; the runner never repairs, retries the import, removes resources or reconnects the DB. Keep the failed A2 resources isolated for independent inspection. Never reuse the volume or attach internet access to debug a failure.
+
+**Repeat the local health and persisted-state checks** from the same PR revision using the recorded ID. This command does not import again, restart n8n or send a task. Require the qualification report and the repeat report together. Status alone cannot supply Stripe implementation or import evidence.
+
+```bash
+(
+  set -eu
+  set +x
+  printf 'Full A2 container ID from the approved run: '
+  IFS= read -r a2id
+  node docs/TICKET-97B3C-N8N.cjs status "$a2id"
+)
+```
+
+### A2.2 · Acceptance record
+
+| Layer | Evidence required from this installed image |
+|---|---|
+| Runtime and isolation | Record packet head, image ID and repository digest, Linux arm64, actual CLI and package 2.50.12, bundled Node and base package revisions. Require a single local named disk, no published ports, no other network, only loopback, no restarts, and unchanged A1 identity and membership before and after. |
+| Health | Require HTTP 200 and JSON status `ok` for editor `/healthz` and `/healthz/readiness` on 5678 and the task broker `/healthz` on 5679, all from inside the container. A healthy editor alone does not qualify the broker. [n8n health checks](https://docs.n8n.io/hosting/logging-monitoring/monitoring/) |
+| JavaScript task runner | Require the JS registration log and the same live JS child process in two consecutive healthy samples. Record broker, registration and liveness independently of the version. The pinned Code nodes are JavaScript. Python runner qualification and actual job execution remain outside this test. Internal mode is a local qualification choice. [Runner configuration](https://docs.n8n.io/hosting/configuration/environment-variables/task-runners/) |
+| Import | Require all 310 node types and versions to match the installed catalog, three inactive rows with no active version, every node disabled, intact projected parameters and connection graphs, zero credential bindings, empty static and pinned data, zero saved credentials, zero registered webhooks and zero executions. The checks run after CLI import and again after startup. A rejected import, dropped literal, schedule, link, silent version migration, retry, unexpected execution or provider reference is a hold. [CLI import](https://docs.n8n.io/hosting/cli-commands/) |
+| Boundaries | Treat the terminal JSON as redacted evidence. Record only versions, source/module hashes, counts, option names, result categories, UTC time and masked run IDs. Keep logs, config, generated key, raw exports and full identifiers private. Require no provider, legacy, shared network or production change. |
+
+Only inactive projections enter SQLite. Each gets a new workflow identity and fresh node/webhook IDs. All nodes are disabled and execution saves and retries are off. The complete worker’s parameters survive. The two larger controls retain graph structure and the Stripe triggers and immediate normalization guards. Other parameters are intentionally empty to avoid copying service destinations, prompts or historical account configuration. The helper strips credential references, error targets, previous IDs, pins, saved state and imported execution data. It never calls an activation command, starts a listener for a workflow or executes workflow JavaScript. The installed catalog, parse checks and SQLite round trip establish structural compatibility. They do not prove editor rendering, expression evaluation with items, task completion, SQL execution, checkout, delivery or live event registration. Never reuse these graph copies or their volume for a connected test.
+
+### A2.3 · Stripe Trigger offline matrix
+
+Record installed `stripeTrigger` type version, base package version, compiled-file hash, webhook acknowledgement mode, candidate API version, advertised options, missing options, registration-code result and fixture results. Inspect only the installed class from the image. The helper reads the method responsible for endpoint creation as text. It never invokes the registration, lookup or deletion methods. The fixture calls the installed event handler with synthetic in-memory request and response objects, random in-memory HMAC material and a fake static-data store. This runs no workflow, listens on no webhook and creates no provider state.
+
+- Require an immediate POST acknowledgement description and a code path passing the event array to `enabled_events`, forwarding the configured API version and retaining the returned endpoint signing secret. The type selector may expose only `checkout.session.completed`. Record each async name independently: `checkout.session.async_payment_succeeded` and `checkout.session.async_payment_failed`.
+- Distinguish four results: selector advertisement, actual handler filtering for signed literals, unchanged SQLite import round trip, and **unrun** Stripe endpoint acceptance. Both async literals must survive the worker import and match the installed handler. Missing dropdown options require a later catalog/subscription decision. The literal array test bypasses editor validation. A2 cannot establish that a save, expression, registration or restart will keep those events.
+- With a configured signing secret, require valid HMACs over the timestamp and exact raw bytes for all three types, filtering of a signed unrelated type and HTTP 401 without workflow data for absent, wrong, hour-old and tampered signatures. Require the synthetic credential-only fallback to work with empty static data. Report the no-secret case separately. If an unsigned request is accepted with neither secret available, flag **UNVERIFIED INGESTION RISK** and hold ingress until a separately reviewed fail-closed signing control and real endpoint-secret persistence have been proven. A configured secret is mandatory for every future endpoint, even if the credential UI marks it optional.
+- Keep asynchronous subscription support, actual delivery, endpoint identity, replay, wrong-account rejection, persistence across restart and handler acknowledgement versus durable SQL on **HOLD**. Only B can qualify them. Reconciliation must independently recover lost events. Never downgrade a signature requirement to work around an unsupported event option.
+
+The tagged [Stripe Trigger](https://github.com/n8n-io/n8n/blob/n8n%402.50.12/packages/nodes-base/nodes/Stripe/StripeTrigger.node.ts), [signing helper](https://github.com/n8n-io/n8n/blob/n8n%402.50.12/packages/nodes-base/nodes/Stripe/StripeTriggerHelpers.ts) and [timestamp verifier](https://github.com/n8n-io/n8n/blob/n8n%402.50.12/packages/nodes-base/utils/webhook-signature-verification.ts) provide review expectations. Record the actual image observations independently. Stripe’s [raw-body requirement](https://docs.stripe.com/webhooks/signature) applies separately at the later TLS boundary.
+
+**A2 STOP.** Give the independent reviewer both reports, digests, UTC observation times, any option or signature caveats and a signed HOLD/PASS per offline row. Leave every draft disabled. Do not sign in, expose a port, attach a bridge, test credentials, execute a workflow or continue into the integrated instructions. Any missing runtime observation stays UNRUN.
+
+## A3 · Integrated sandbox prerequisites · separate authorization required
+
+This is a future design review. The A2 instance stays sealed. A separately approved integration instance needs independent storage and keys. Any change to the retained database or Docker resources, including attaching a client to its network, needs prior explicit authorization. Neither gate may be enabled here.
+
+| Boundary | Minimum later requirement |
+|---|---|
+| Editor | New volume and key, private MFA editor, loopback administration, one reviewed proxy hop if used. No host socket, shared volume or default credential. Deny all egress by default, including Desktop host services, historical stacks, LAN, metadata, production and all unreviewed hosts. |
+| Stripe Trigger | One isolated Sandbox account verified against an independent account allowlist. A dedicated test key scoped to the endpoint lifecycle actually used by the pinned implementation (sandbox webhook endpoint read, create and delete). Signing secret is distinct from the API key. Require the exact endpoint's secret and a verified raw-body signature, a synchronized clock and rejection before any ledger write. No CLI relay secret, live key, wildcard listener or shared endpoint. |
+| Transport | Inbound public HTTPS 443 on the one approved sandbox callback path only, preserving exact bytes and signature headers. Egress only through a reviewed path to `api.stripe.com:443` with controlled DNS. No editor, task broker, DB, n8n REST or test webhook path exposed to Stripe. Keep historical subscriptions detached. |
+| Worker API | Separately scoped test credential for the same account. Checkout Session creation and retrieval including expanded line items, reads of Events and Charges, catalog verification via read-only Product and Price access. Refund authority stays with the owner. Require existing approved sandbox catalog facts and the pinned API version to be accepted before checkout. No additional accounts or production exports. |
+| Ledger and messaging | Only the separately approved worker needs a direct internal DB path and restricted worker RPCs below. Stripe-only inspection needs neither messaging nor Sales roles. Hold Twilio credentials, staff allowlist, model credentials, PostgREST, private V4 and legacy test controls until their own case approvals. No bulk key, database admin or service-role credential in a payment worker. |
+
+For B use only the isolated payment worker in a freshly reviewed instance. Prepare disabled notice schedules and all outbound branches before any later publication. Never publish the A2 projections. Prove genuine transport with both gates off. Checkout, payment simulation, endpoint creation, refunds and delivery each retain their later authorization gates. The following commands are historical integration templates for future operator review only.
+
+### Later connected candidate only · n8n 2.50.12
+
+**HOLD.** These connected steps are outside A2 and may change the preserved resource set. They require a separate change decision. Resume only after separate review of a fresh editor network named `wa97c_editor_net` with sandbox-only outbound controls. The operator must first confirm the name is unused and provision that bridge with the run label under the approved network policy. Hold here if it is missing or unverified. Keep the DB exclusively on the internal bridge. The editor joins both bridges and publishes only its loopback UI. Require a locally cached operator-approved digest for this exact build. The old Ticket 96B template documents the isolation pattern but pins a different runtime. Start with an empty n8n home and separate internal SQLite store. Use the sandbox-only public HTTPS origin backed by the existing path-restricted reverse proxy. Keep editor access private. Expose only the registered webhook paths, preserve original bytes and signature headers, disable request logging and authenticate Twilio callbacks. Never expose the editor, REST API, test paths or database to the tunnel.
 
 ```bash
 cd "$R"
 read -rp 'Dedicated sandbox DNS name (no scheme): ' HOST97
 [[ $HOST97 =~ ^[a-z0-9.-]+$ ]]
-read -rp 'Reviewed n8n image digest (sha256:...): ' DIGEST97
-[[ $DIGEST97 =~ ^sha256:[a-f0-9]{64}$ ]]
-IMG97="docker.n8n.io/n8nio/n8n:2.50.12@$DIGEST97"
+IMG97="docker.n8n.io/n8nio/n8n@sha256:c3bbd8f0b599f729a494b6110e82f37ea7c3e3853ead29987942e9d5f5ef8efc"
 # Separate approval for this later stage includes a reviewed private egress route.
 test "$(docker network inspect wa97c_editor_net --format '{{index .Labels "dietavity.wa97c.run"}}')" = "$RUN97"
 test "$(docker network inspect wa97c_editor_net --format '{{len .Containers}}')" = 0
@@ -609,13 +716,13 @@ SELECT current_user,current_database(),current_setting('app.dietavity_commercial
 
 ### Isolation handoff
 
-Check the container list and `docker network inspect wa97c_net`. The two members must be the fresh DB and editor. Keep the private V4 route and dedicated TLS proxy on the separately reviewed editor side. Require exactly one editor-side member and verify the DB has only its original internal network. Keep the sandbox sender, account and tester in a sealed recipient register. Start with provider outbound egress denied. Map the existing proxy's disposable hostname to loopback 15678 and a fresh private success route. The sandbox callback success URL should return a static receipt-in-progress page. It must never allocate access, accept a customer ID or route to the historical site.
+Check the container list and `docker network inspect wa97c_net`. The two members in this separately authorized A3 design would be the retained DB and a new integrated editor. This is never the A2 editor. Keep the private V4 route and dedicated TLS proxy on the separately reviewed editor side. Require exactly one editor-side member and verify the DB has only its original internal network. Keep the sandbox sender, account and tester in a sealed recipient register. Start with provider outbound egress denied. Map the existing proxy's disposable hostname to loopback 15678 and a fresh private success route. The sandbox callback success URL should return a static receipt-in-progress page. It must never allocate access, accept a customer ID or route to the historical site.
 
 The standalone Supabase Postgres container supplies PostgreSQL rather than a running REST stack. For Sales paths that use Supabase HTTP, require the existing isolated PostgREST/private V4 services explicitly connected to **this same** restored DB with fresh keys. Verify a sandbox-only, non-sensitive probe from both before admitting ingress. Do not point the API at any CLI default database. If the reviewed sandbox services are unavailable, stop the affected E2E cases. A successful worker import does not qualify Sales ingress.
 
 Worker SQL needs the five granted routines; the sales role separately needs `reserve_wa_checkout`, access reads, the canonical claim and finalize routines and the existing Sales ledger permissions. Check effective access with `has_function_privilege` using each n8n login. If Sales cannot read the reviewed access state or execute the reservations, resolve that as a sandbox binding discrepancy. Never substitute a global superuser. Ensure actual n8n execution settings match the credential probes. Stored credentials in this editor must all be new and disposable.
 
-## A2 · Import and bind, still inactive
+### A3 · Later connected copies and bindings, still inactive
 
 These are the three reviewed artifacts in `n8n/`. The two legacy routes are isolation controls. The new worker is the **only** WA90 Stripe and delivery worker. Never run a 24A Checkout as the new purchase. Record file digests, node versions, environment differences and copied node names. Run this offline before importing through **Workflows → Import from file** in the fresh editor. This creates three inert local copies and removes imported identity, pinned data, original credentials and error-workflow routing. Node expressions, HTTP endpoints and literal recipients still require review.
 
@@ -893,7 +1000,8 @@ Before the first charge and after every replay run, inspect **Normalize Stripe C
 | Gate | Required independently observed result | Initial state |
 |---|---|---|
 | Database preparation | Approved PG17 image, pinned application snapshot, three migrations, atomic commit, isolation, SCRAM, exact independent readback, both gates off | **PASS · operator verified at `658b17e`** |
-| Isolated n8n and integration setup | Separate editor storage and routes, reviewed inactive imports, sandbox credential map, observer sign-off | **HOLD · pending independent review** |
+| A2: offline n8n | Actual arm64 version, ports and routes, JS registration, synthetic signature matrix and three inactive SQLite round trips | **HOLD · operator evidence pending review** |
+| A3: integrated setup | Separate credential approval, allowlisted sandbox paths, reviewer sign-off | **HOLD** |
 | Transport | Real signatures, restart, both subscription representations, fallback, async outcomes | Unrun |
 | Card lifecycle | Decline, verified expiry, recovery and approved full revocation | Unrun |
 | OXXO lifecycle | Issuance, failure, expiry, delayed settlement, completed external refund | Unrun |
@@ -908,6 +1016,8 @@ Before the first charge and after every replay run, inspect **Normalize Stripe C
 Stop immediately on any account mismatch, unexpected checkout or send, unauthorized free-form delivery, unsigned acceptance, missing signature secret, false activation, duplicate effect, cross-grant revocation, historical fulfillment or an O4 failure. Block new inbound and dispatch first. Unpublish only this run's Sales and worker copies using the isolated editor and let in-flight work drain. Reconcile unknown claims privately. Verify removal of every worker-created sandbox Stripe endpoint and Twilio subscription in their own isolated accounts **before** deleting the n8n volume. Confirm the original inventory exactly. If automatic unregistration fails, have the sandbox owner remove only the recorded run-owned endpoint IDs and suspend delivery attempts. Never clear global subscriptions.
 
 Close remaining open sandbox Sessions through the approved Stripe sandbox controls. A voucher remains a potential payment after Checkout completes. Preserve the isolated worker state securely until delayed outcomes are resolved or responsibility is formally handed off. Archive only run-created test Prices, then their Product. Retain only approved opaque refund references. Leave the Twilio Sandbox from the tester device and remove only that test registration. Revoke the run-specific credentials, remove only this run's TLS path mappings and dispose of the browser profile. Existing shared infrastructure and pre-existing sandbox catalog entries stay with their owners.
+
+**A2 review hold.** Keep the A2 container and volume isolated for the reviewer. No teardown, addition of credentials or network changes are part of A2.
 
 **Mac review hold.** Preserve `/private/tmp/wa97c.z592njb1` and every associated Docker resource. Retain the private directory and the run-specific IDs from A1. Failed A1 line-278 disposal follows the separately reviewed procedure above. All other disposal stays on hold. The CLI does not own these containers. Avoid project-wide stop commands, cleanup by name, volume pruning and reset operations. A separately approved disposal must compare the pinned local context, recorded full IDs and matching run labels, local volume ownership, mounts and complete network membership with the original inventory. Stop on any mismatch or unexpected attachment. After evidence handoff, retire only that run's confirmed editor and DB by ID, then its verified detached volumes, empty run-owned bridges and private directory. Keep all pre-existing resources, including Ticket 98KD and historical volumes, outside disposal.
 

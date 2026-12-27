@@ -1,0 +1,156 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const a2 = require('../docs/TICKET-97B3C-N8N.cjs');
+const nodes = path.join(__dirname, '..', 'n8n');
+const sources = fs.readdirSync(nodes).filter(n => /Ticket 10\)|Checkout Sandbox\.json|97B\.3B.*json/.test(n))
+  .sort().map(file => JSON.parse(fs.readFileSync(path.join(nodes,file))));
+const digest = 'sha256:' + 'b'.repeat(64);
+
+test('A2 pins the reviewed workflows and emits credential-free, inactive disabled projections', () => {
+  const flows = a2.offline();
+  assert.deepEqual(flows.map(f => f.nodes.length), [263,27,20]);
+  const ids = new Set(sources.flatMap(w => w.nodes.flatMap(n => [n.id,n.webhookId])));
+  for (const [i, f] of flows.entries()) {
+    assert.equal(f.active, false);
+    assert.deepEqual(f.connections, sources[i].connections);
+    assert.deepEqual(Object.keys(f).sort(), ['active','connections','name','nodes','settings']);
+    assert.ok(f.nodes.every(n => n.disabled && !n.credentials && !ids.has(n.id) &&
+      (!n.webhookId || !ids.has(n.webhookId))));
+    assert.ok(!f.settings.errorWorkflow && !f.settings.saveManualExecutions);
+    const sql = f.nodes.filter(n => n.type.endsWith('.postgres'));
+    if (i < 2) assert.ok(sql.every(n => !Object.keys(n.parameters).length));
+    else assert.deepEqual(f.nodes.map(n => n.parameters), sources[i].nodes.map(n => n.parameters));
+  }
+  assert.deepEqual(flows[2].nodes.find(n => n.type.endsWith('.stripeTrigger')).parameters.events, a2.SESSIONS);
+});
+
+test('A2 fails closed on active input, topology, JS syntax, offer drift, retries and async loss', () => {
+  for (const alter of [
+    ([sales]) => { sales.active = true; },
+    ([,legacy]) => { Object.values(legacy.connections)[0].main[0][0].node = 'unknown node'; },
+    ([sales]) => { sales.nodes.find(n => n.type.endsWith('.code')).parameters.jsCode = 'bad(' },
+    ([,,w]) => { w.nodes.find(n => n.type.endsWith('.stripeTrigger')).parameters.events.pop(); },
+    ([,,w]) => { w.nodes.find(n => n.type.endsWith('.httpRequest')).retryOnFail = true; },
+    ([,,w]) => { w.nodes.find(n => n.type.endsWith('.httpRequest')).parameters.url = 'https://invalid.example/'; },
+    ([,,w]) => { w.nodes.find(n => n.type.endsWith('.stripeTrigger')).parameters.extra = 'whsec_'+'offlineFixture'; },
+  ]) {
+    const copy = structuredClone(sources);
+    alter(copy);
+    assert.throws(() => a2.drafts(copy));
+  }
+});
+
+test('A2 detects changes to disabled state, identity, versions, links, credentials and async events after import', () => {
+  const flows = a2.drafts(sources);
+  const rows = flows.map(({name,nodes,connections,settings}) => ({
+    name,active:0,activeVersionId:null,isArchived:0,nodes:JSON.stringify(nodes),
+    connections:JSON.stringify(connections),settings:JSON.stringify(settings),
+  }));
+  assert.equal(a2.verifyStored(rows,flows).length,3);
+  for (const change of [{active:1},{activeVersionId:'not-null'},{connections:'{}'},{pinData:'{"x":[{}]}'},
+    {settings:'{"errorWorkflow":"history"}'},{name:rows[0].name}]) {
+    assert.throws(() => a2.verifyStored([rows[0],rows[1],{...rows[2],...change}],flows));
+  }
+  for (const change of [{disabled:false}, {typeVersion:0}, {credentials:{stripeApi:{id:'fixture'}}},
+    {parameters:{events:[a2.SESSIONS[0]]}}]) {
+    const fresh = structuredClone(flows[2].nodes);
+    Object.assign(fresh.find(n=>n.type.endsWith('.stripeTrigger')),change);
+    assert.throws(() => a2.verifyStored([rows[0],rows[1],{...rows[2],nodes:JSON.stringify(fresh)}],flows));
+  }
+});
+
+test('A2 requires a cached arm64 digest and zero published ports or nonlocal storage', () => {
+  assert.equal(a2.DIGEST,'sha256:c3bbd8f0b599f729a494b6110e82f37ea7c3e3853ead29987942e9d5f5ef8efc');
+  assert.equal(a2.verifyImage([digest,'linux','arm64',[a2.IMAGE],null]),digest);
+  for (const data of [[digest,'linux','amd64',[a2.IMAGE],{}],[digest,'linux','arm64',['wrong'],null],
+    [digest,'linux','arm64',[a2.IMAGE],{'/data':{}}]]) assert.throws(()=>a2.verifyImage(data));
+  const label = a2.createArgs('wa97c_a2_fixture',digest);
+  for (const flag of ['--pull=never','--network','none','--cap-drop=ALL','--read-only','--platform','linux/arm64',
+    'N8N_DIAGNOSTICS_ENABLED=false','N8N_LISTEN_ADDRESS=127.0.0.1','N8N_RUNNERS_MODE=internal','DB_TYPE=sqlite']) {
+    assert.ok(label.includes(flag), flag);
+  }
+  assert.ok(!label.some(s => /^(-p|--publish|--env-file|--add-host|--privileged|--link|--device)/.test(s)));
+  assert.doesNotMatch(label.join(' '), /docker.sock|\/private\/tmp|wa97c_net|wa97c_db|STRIPE_|TWILIO_|PGPASSWORD|secret_key/i);
+  const name = 'wa97c_a2_fixture';
+  const cfg = {LogConfig:{Type:'local'},NetworkMode:'none', CapDrop:['ALL'],SecurityOpt:['no-new-privileges'],
+    ReadonlyRootfs:true,RestartPolicy:{Name:'no'},Tmpfs:{'/home/node/.cache':'rw','/tmp':'rw'}};
+  const disk = {Name:name,Type:'volume',Destination:a2.HOME,RW:true};
+  const record = ['cid','/'+name,digest,{[label[label.indexOf('--label')+1].split('=')[0]]:name},cfg,
+    {none:{}},{'5678/tcp':null},[disk],true,0,'node'];
+  a2.isolation(record,'cid',name,digest);
+  for (const [i,value] of [[2,'wrong'],[4,{...cfg,Privileged:true}],[4,{...cfg,NetworkMode:'bridge'}],
+    [5,{none:{},bridge:{}}],[6,{'5678/tcp':[{}]}],[7,[{...disk,Name:'historical'}]],
+    [7,[disk,{Type:'bind'}]],[9,1],[10,'root']]) {
+    const altered = record.slice(); altered[i]=value;
+    assert.throws(() => a2.isolation(altered,'cid',name,digest));
+  }
+});
+
+// Test doubles exercise the qualification logic, never installed provider code.
+test('A2 distinguishes advertised event options, literal matching and verification without a signing secret', async () => {
+  let registrations = 0;
+  class Stub {
+    description = { name:'stripeTrigger', version:1,
+      webhooks:[{name:'default',httpMethod:'POST',responseMode:'onReceived'}],
+      properties:[{name:'events',options:[{value:a2.SESSIONS[0]}]}, {name:'apiVersion'}] };
+    webhookMethods = { default: { async create() {
+      registrations++;
+      const events = this.getNodeParameter('events');
+      const data = {enabled_events: events};
+      data.api_version = 'fixture';
+      data.webhookSecret = 'fixture';
+      return 'webhook_endpoints';
+    } } };
+    async webhook() {
+      const body = this.getBodyData(), request = this.getRequestObject();
+      const signing = this.getWorkflowStaticData('node').webhookSecret || (await this.getCredentials('stripeApi')).signatureSecret;
+      if (signing) {
+        const parts = Object.fromEntries((request.header('stripe-signature') || '').split(',').map(x => x.split('=')));
+        const hmac = crypto.createHmac('sha256', signing).update(parts.t + '.').update(request.rawBody).digest('hex');
+        if (hmac !== parts.v1 || Math.abs(Date.now()/1000 - Number(parts.t)) > 300) {
+          this.getResponseObject().status(401);
+          return {noWebhookResponse:true};
+        }
+      }
+      if (!this.getNodeParameter('events').includes(body.type)) return {};
+      return {workflowData:[this.helpers.returnJsonArray(body)]};
+    }
+  }
+  const result = await a2.stripeProbe(Stub, a2.SESSIONS);
+  assert.equal(registrations, 0);
+  assert.deepEqual(result.missingOptions, a2.SESSIONS.slice(1));
+  assert.deepEqual(result.advertised, a2.SESSIONS.slice(0,1));
+  for (const event of a2.SESSIONS) assert.equal(result.fixtures[event], 'accepted');
+  assert.equal(result.fixtures.unset,'accepted');
+  assert.equal(result.fixtures.stale,'401');
+  assert.equal(result.fixtures.tamper,'401');
+  class Unsafe extends Stub {
+    async webhook() {
+      return { workflowData: [[{ json: this.getBodyData() }]] };
+    }
+  }
+  await assert.rejects(() => a2.stripeProbe(Unsafe, a2.SESSIONS),/signature/);
+  assert.equal(registrations,0);
+});
+
+test('A2 packet keeps the original read-only inventory, gates, network and operator hold', () => {
+  const source = fs.readFileSync(path.resolve(__dirname,'../docs/TICKET-97B3C-N8N.cjs'),'utf8');
+  const a1 = fs.readFileSync(path.resolve(__dirname,'../docs/TICKET-97B3C-MAC.py'),'utf8');
+  assert.ok(a1.includes(source.match(/const SOURCE = '([a-f0-9]{40})'/)[1]));
+  assert.match(source,/--activeState=false/);
+  assert.match(source,/127\.0\.0\.1/);
+  assert.match(source,/no secret|signatureSecret/);
+  assert.match(source,/\/healthz\/readiness/);
+  assert.match(source,/JS Task Runner/);
+  assert.match(source,/Registered runner/);
+  assert.doesNotMatch(source,/\b(?:execute:workflow|publish:workflow|activate:workflow|update:workflow|import:credentials|export:credentials)\b/);
+  assert.doesNotMatch(source,/docker\(['"](?:rm|stop|restart|pull|kill|attach|update|connect|prune|publish)['"]/);
+  assert.doesNotMatch(source,/\.webhookMethods\.default\.(?:create|delete|checkExists)(?:\.call|\s*\()/);
+  assert.doesNotMatch(source,/SET app\.|\.wa_test_payments\s*=\s*'on'/);
+  assert.ok(a1.includes('docs/TICKET-97B3C-N8N.cjs') && a1.includes('test/ticket-97b3c-n8n.test.js'));
+});
