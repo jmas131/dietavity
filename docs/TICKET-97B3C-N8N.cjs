@@ -413,10 +413,14 @@ function existingDB() {
 }
 
 function verifyImage(image) {
-  const [id, os, arch, digests, declared] = image;
-  check(/^sha256:[0-9a-f]{64}$/.test(id) && os === 'linux' && arch === 'arm64' &&
-    digests?.some(d => d === IMAGE || d === 'n8nio/n8n@' + DIGEST) &&
-    Object.keys(declared || {}).every(d => d === HOME), 'cached digest, platform or mounts');
+  const [id, os, arch, digests, config] = image;
+  check(typeof id === 'string' && /^sha256:[0-9a-f]{64}$/.test(id) && os === 'linux' && arch === 'arm64' &&
+    Array.isArray(digests) && digests.some(d => d === IMAGE || d === 'n8nio/n8n@' + DIGEST),
+    'cached digest or platform mismatch');
+  // Docker Desktop may omit Volumes. Only the image's optional declaration can be absent.
+  check(config && typeof config === 'object' && !Array.isArray(config), 'invalid image configuration');
+  const volumes = config.Volumes ?? {};
+  check(equal(volumes, {}) || equal(volumes, { [HOME]: {} }), 'unexpected image volume declarations');
   return id;
 }
 
@@ -509,7 +513,7 @@ async function qualify(mode, arg) {
   if (mode === 'plan') return console.log('PLAN only: source validation passed; imports and runtime untested.');
   desktop();
   existingDB();
-  const image = verifyImage(selected('image', IMAGE, 'Id Os Architecture RepoDigests Config.Volumes'));
+  const image = verifyImage(selected('image', IMAGE, 'Id Os Architecture RepoDigests Config'));
   console.log(JSON.stringify({ imageId: image, digest: DIGEST, platform: 'linux/arm64', dbMembership: 'unchanged' }));
   let id = arg, name;
   if (mode === 'qualify') {

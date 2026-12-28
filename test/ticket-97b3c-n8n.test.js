@@ -64,11 +64,38 @@ test('A2 detects changes to disabled state, identity, versions, links, credentia
   }
 });
 
+test('A2 requests the full Config so Docker templates never dereference optional Volumes', () => {
+  const source = fs.readFileSync(path.resolve(__dirname, '../docs/TICKET-97B3C-N8N.cjs'), 'utf8');
+  assert.match(source, /selected\('image', IMAGE, 'Id Os Architecture RepoDigests Config'\)/);
+  assert.doesNotMatch(source, /Config\.Volumes\b/);
+});
+
+test('A2 accepts absent, null, empty and n8n-only image volume declarations', () => {
+  for (const config of [{}, { Volumes: null }, { Volumes: {} }, { Volumes: { [a2.HOME]: {} } }]) {
+    assert.equal(a2.verifyImage([digest, 'linux', 'arm64', [a2.IMAGE], config]), digest);
+  }
+});
+
+test('A2 rejects malformed Config, malformed Volumes and unexpected mount paths', () => {
+  const verify = config => a2.verifyImage([digest, 'linux', 'arm64', [a2.IMAGE], config]);
+  for (const config of [undefined, null, false, '', [], 0]) assert.throws(() => verify(config));
+  for (const Volumes of [false, true, 0, 1, '', '/data', [], [a2.HOME], { '/data': {} },
+    { [a2.HOME]: {}, '/tmp': {} }, { [a2.HOME + '/']: {} }, { [a2.HOME]: null },
+    { [a2.HOME]: [] }, { [a2.HOME]: { driver: 'local' } }]) {
+    assert.throws(() => verify({ Volumes }));
+  }
+});
+
 test('A2 requires a cached arm64 digest and zero published ports or nonlocal storage', () => {
   assert.equal(a2.DIGEST,'sha256:c3bbd8f0b599f729a494b6110e82f37ea7c3e3853ead29987942e9d5f5ef8efc');
-  assert.equal(a2.verifyImage([digest,'linux','arm64',[a2.IMAGE],null]),digest);
-  for (const data of [[digest,'linux','amd64',[a2.IMAGE],{}],[digest,'linux','arm64',['wrong'],null],
-    [digest,'linux','arm64',[a2.IMAGE],{'/data':{}}]]) assert.throws(()=>a2.verifyImage(data));
+  for (const image of [
+    [digest, 'linux', 'amd64', [a2.IMAGE], {}],
+    [digest, 'linux', 'arm64', ['wrong'], {}],
+    [digest, 'windows', 'arm64', [a2.IMAGE], {}],
+    ['invalid', 'linux', 'arm64', [a2.IMAGE], {}],
+  ]) {
+    assert.throws(() => a2.verifyImage(image));
+  }
   const label = a2.createArgs('wa97c_a2_fixture',digest);
   for (const flag of ['--pull=never','--network','none','--cap-drop=ALL','--read-only','--platform','linux/arm64',
     'N8N_DIAGNOSTICS_ENABLED=false','N8N_LISTEN_ADDRESS=127.0.0.1','N8N_RUNNERS_MODE=internal','DB_TYPE=sqlite']) {
