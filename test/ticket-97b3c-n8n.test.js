@@ -95,9 +95,70 @@ test('A2 local logs retain one 4 MiB file with compression explicitly disabled',
   assert.ok(!args.some(arg => arg.startsWith('--log-opt=')), 'no duplicate overrides');
 });
 
-test('Docker start reports the logging conflict without exposing IDs, logs, commands or secrets', () => {
+function runProgram(task, flows = []) {
+  const { spawnSync } = require('node:child_process');
+  return spawnSync(process.execPath, ['-'], {
+    input: a2.runtimeProgram(task, flows), encoding: 'utf8', timeout: 10000,
+    env: { PATH: path.dirname(process.execPath) },
+  });
+}
+
+test('serialized A2 program launches a real CLI from a fresh Node process', () => {
+  const result = runProgram(`
+    probe.phase = 'version';
+    check(equal(flows, [{ fixture: true }]), 'payload mismatch');
+    const version = command(process.execPath, ['--version'], { cwd: process.cwd() });
+    console.log(JSON.stringify({ version, hash: sha(version) }));
+  `, [{ fixture: true }]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), {
+    version: process.version, hash: crypto.createHash('sha256').update(process.version).digest('hex'),
+  });
+});
+
+test('serialized probes distinguish JS errors, CLI exits and actual timeouts with sanitized phases', () => {
+  for (const [phase, task, reason] of [
+    ['version', 'missingBinding()', 'ReferenceError'],
+    ['signature', 'throw new TypeError("fixture-private")', 'TypeError'],
+    ['catalog', 'check(false, "fixture-private")', 'validation failed'],
+    ['import', 'throw new Error("fixture-private")', 'unclassified failure'],
+    ['import', `command(process.execPath, ['-e', 'console.error("fixture-private");process.exit(7)'], { cwd: process.cwd() })`, 'exit 7'],
+    ['import', `command(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { cwd: process.cwd(), timeout: 150 })`, 'timeout'],
+  ]) {
+    const result = runProgram('probe.phase = "' + phase + '"; ' + task);
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(result.stdout, '');
+    assert.equal(result.stderr.trim(), 'Offline check blocked: ' + phase + ' ' + reason);
+  }
+});
+
+function dockerFixture(fake) {
   const helper = path.resolve(__dirname, '../docs/TICKET-97B3C-N8N.cjs');
   const source = fs.readFileSync(helper, 'utf8');
+  return require('node:vm').runInNewContext(source + '\ndocker;', {
+    __dirname: path.dirname(helper), module: { exports: {} },
+    require: key => key === 'node:child_process' ? fake : require(key),
+  });
+}
+
+test('A2 forwards only recognized probe diagnostics from a failed container exec', () => {
+  const id = 'a'.repeat(64);
+  let failure;
+  const client = dockerFixture({ execFileSync() { throw failure; } });
+  for (const [stderr, state, message] of [
+    ['Offline check blocked: version ReferenceError', { status: 1 }, 'A2 version failed (ReferenceError)'],
+    ['Offline check blocked: signature validation failed', { status: 1 }, 'A2 signature failed (validation failed)'],
+    ['Offline check blocked: catalog fixture-private', { status: 1 }, 'A2 runtime probe failed (exit 1)'],
+    ['Offline check blocked: import exit 7', { status: 1 }, 'A2 import failed (exit 7)'],
+    ['', { code: 'ETIMEDOUT' }, 'A2 runtime probe failed (timeout)'],
+    ['fixture-private', {}, 'A2 runtime probe failed (unclassified failure)'],
+  ]) {
+    failure = Object.assign(new Error('fixture-private'), state, { stderr });
+    assert.throws(() => client('exec', '-i', id, 'node', '-'), { message });
+  }
+});
+
+test('Docker start reports the logging conflict without exposing IDs, logs, commands or secrets', () => {
   const id = 'a'.repeat(64);
   const original = 'failed to initialize logging driver:\ncompression cannot be enabled when max file count is 1';
   const secret = 'fixture-private-value';
@@ -110,10 +171,7 @@ test('Docker start reports the logging conflict without exposing IDs, logs, comm
       throw failure;
     },
   };
-  const client = require('node:vm').runInNewContext(source + '\ndocker;', {
-    __dirname: path.dirname(helper), module: { exports: {} },
-    require: key => key === 'node:child_process' ? fake : require(key),
-  });
+  const client = dockerFixture(fake);
   for (const [stderr, state, expected] of [
     [original, { status: 1 }, /max-file=1.*compress=false/],
     ['failed to initialize logging driver: ' + secret, { status: 125 }, /logging driver/],

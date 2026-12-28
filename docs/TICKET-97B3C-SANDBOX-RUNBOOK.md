@@ -535,19 +535,24 @@ node docs/TICKET-97B3C-N8N.cjs plan
 
 Require source SHA-256s and exact static counts for Sales (263 nodes / 298 edges), legacy Checkout Sandbox (27 / 28) and WhatsApp Payments (20 / 20). The helper compares each original to the Git blob at the application pin, checks inactivity, node uniqueness, typed edges and ports, parses JavaScript without evaluating it, verifies both legacy exclusions, the Sales reservation, three literal events, the terminating wake branch, one idempotent Checkout POST, bounded Stripe reads, one-minute recovery schedules and the notice path. The historical offline tests exercise payment projection and legacy routing against synthetic inputs. A plan result provides source evidence only.
 
-#### A2 startup hold and one-time retirement for the failed logging attempt
+#### A2 startup history and one-time retirement for the serialized runtime failure
 
 The operator verified static workflows, A1 isolation, the cached image and creation of the dedicated A2 volume and container. Docker Desktop 29.8.0 rejected startup because compression was enabled with a single log file. The editor never started. Runtime, runner, installed Stripe checks and inactive imports remain pending. The corrected helper sets `--log-driver=local --log-opt max-size=4m --log-opt max-file=1 --log-opt compress=false` on each fresh A2 container. Docker defaults stay in place.
 
-**HOLD for independent approval.** The following destructive exception applies only to the two identifiers below. Keep the original creation receipt and sanitized failure evidence privately. After separate retirement approval, the operator and observer must compare both identifiers against that receipt, complete A2.0 at the reviewed commit and ensure exclusive control of local Docker Desktop. Run the block once from the clean checkout. Confirm each resource separately at the terminal. Any mismatch, missing evidence or partial removal requires a new review. Never start the failed container or reuse its storage.
+**Second attempt at `3781b5c` · HOLD.** The operator confirmed installed n8n `2.50.12`, its Node requirement `>=24.0.0`, bundled Node `v26.15.0` and an independent `n8n --version` with exit 0 and stdout `2.50.12`. The generated program omitted `execFileSync`. Its JavaScript exception was mislabeled as a timeout. The helper failed before approval of editor startup. Signature fixtures, catalog compatibility, inactive import and runtime health still need a fresh qualification.
+
+**Retire only the second attempt after independent approval.** Archive the sanitized failure, both original creation identifiers and the operator's independent version evidence. Compare the identifiers below to that receipt. Verify the operator stopped at the version failure and never released the startup gate. This block supersedes the historical logging retirement instructions. It requires the gate shell to have exited on its own after its 600-second wait. If it is still waiting, allow it to finish. Hold for review on any other state, unexpected storage, name collision, competing Docker access, missing evidence or partial removal. Never stop a process, start this container or reuse this volume.
+
+With the observer present and exclusive control of Docker Desktop, complete A2.0 at the approved correction and run this block once from the same clean checkout. Confirm each identifier separately.
 
 ```bash
 python3 -I - <<'RETIRE_A2'
-import os, re, runpy
+import os, runpy
+from datetime import datetime
 from pathlib import Path
 
-cid = '2440ee81da34f5e94cdd141f7b67c5b9dbc8fb5f89cb1b6e89e8125ce59fc562'
-vol = 'wa97c_a2_a94bc6b78dd7c021fc012572'
+cid = '9abf847913be4d3c5cb0f3916eb93374ce0232fd7129e0a4428a9fe311f03990'
+vol = 'wa97c_a2_f10dadd48e7acb9c4fd0c519'
 image = 'docker.n8n.io/n8nio/n8n@sha256:c3bbd8f0b599f729a494b6110e82f37ea7c3e3853ead29987942e9d5f5ef8efc'
 m = runpy.run_path('docs/TICKET-97B3C-MAC.py')
 docker, inspect, require = m['docker'], m['inspect'], m['require']
@@ -571,12 +576,20 @@ def check_container():
     actual, name, img, labels, state, restarts, network, log, mounts = inspect('container', cid, fields)
     require(actual == cid and name == '/' + vol and img == image_id and labels.get(m['LABEL']) == vol
             and network == 'none', 'wrong A2 container')
-    require(state['Status'] == 'created' and state['Pid'] == 0 and state['ExitCode'] == 128
-            and not state['Running'] and not state['Restarting'] and restarts == 0
-            and re.fullmatch(r'0001-01-01T00:00:00(\.0+)?Z', state['StartedAt']), 'start history mismatch')
+    require(state['Status'] == 'exited' and state['Pid'] == 0 and state['ExitCode'] == 1
+            and not state['Running'] and not state['Restarting'] and not state['OOMKilled']
+            and not state['Error'] and restarts == 0 and not state['StartedAt'].startswith('0001-'),
+            'expected the expired A2 startup gate')
+    def instant(key):
+        return datetime.fromisoformat(state[key].replace('Z', '+00:00'))
+    require((instant('FinishedAt') - instant('StartedAt')).total_seconds() >= 600, 'early exit')
+    entry, gate = inspect('container', cid, 'Config.Entrypoint Config.Cmd')
+    require(entry == ['/bin/sh'], 'unexpected entry point')
+    require(gate == ['-ec', 'i=0; while [ "$i" -lt 600 ]; do if [ -f /tmp/a2-approved ]; then exec n8n start; fi; sleep 1; i=$((i+1)); done; exit 1'],
+            'unexpected startup gate')
     opts = log['Config']
     require(log['Type'] == 'local' and opts['max-file'] == '1' and opts['max-size'] == '4m'
-            and opts.get('compress', 'true') == 'true', 'unexpected log configuration')
+            and opts.get('compress') == 'false', 'unexpected log configuration')
     disk = [mount for mount in mounts if mount['Type'] != 'tmpfs']
     require(len(disk) == 1 and disk[0]['Type'] == 'volume' and disk[0]['Name'] == vol
             and disk[0]['Destination'] == '/home/node/.n8n', 'unexpected storage')
@@ -600,7 +613,9 @@ print('Failed A2 pair retired. Hold for separate qualification approval.')
 RETIRE_A2
 ```
 
-Keep A1, Ticket 98KD, historical volumes, networks, images and Docker settings intact. Leave both gates off. After separate approval, repeat A2.0 and A2.1 with fresh identifiers. Preserve all subsequent attempts for review.
+Keep A1, Ticket 98KD, historical volumes, networks, images and Docker settings intact. Leave both gates off. **Fresh retry requires separate approval.** Repeat A2.0 and the A2.1 image preflight from the reviewed checkout. Require the child-process regression to pass. Run `qualify` once with the same pinned image and record the new ID and volume. A collision requires review. Repeat `status` only for the new successful ID. Retain the new pair on either outcome.
+
+The helper reports `version` for platform, empty storage and CLI/package checks, `signature` for the installed trigger and synthetic fixtures, `catalog` for installed node versions and `import` for staging, inactive CLI import and SQLite verification. Record the phase and sanitized reason. Only an actual `ETIMEDOUT` indicates a command timeout. Treat a failed import as potentially partial. Keep the gate closed and preserve evidence for review.
 
 ### A2.1 · Operator commands after review
 

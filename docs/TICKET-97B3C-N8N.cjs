@@ -27,11 +27,21 @@ const PREFIX = 'wa97c_a2_';
 const HOME = '/home/node/.n8n';
 
 function check(ok, reason) {
-  if (!ok) throw new Error(reason);
+  if (!ok) throw Object.assign(new Error(reason), { code: 'A2_CHECK' });
 }
 
 function sha(data) {
   return crypto.createHash('sha256').update(data).digest('hex');
+}
+
+function failureReason(error) {
+  if (error?.code === 'A2_CHECK') return 'validation failed';
+  if (error?.code === 'ETIMEDOUT') return 'timeout';
+  if (Number.isInteger(error?.status)) return 'exit ' + error.status;
+  if (error?.code === 'ENOENT') return 'missing executable or file';
+  if (error instanceof ReferenceError) return 'ReferenceError';
+  if (error instanceof TypeError) return 'TypeError';
+  return 'unclassified failure';
 }
 
 function command(bin, args, options = {}) {
@@ -41,11 +51,12 @@ function command(bin, args, options = {}) {
       stdio: ['pipe', 'pipe', 'pipe'], ...options,
     }).trim();
   } catch (error) {
+    // The serialized entry point classifies CLI errors without exposing their contents.
+    if (bin !== 'docker' && bin !== 'git') throw error;
+    const status = failureReason(error);
     // Docker start errors are external input, even if they resemble our offline CLI marker.
     if (bin === 'docker' && args[2] === 'start') {
       const stderr = error.stderr?.toString() || '';
-      const status = Number.isInteger(error.status) ? 'exit ' + error.status :
-        error.code === 'ETIMEDOUT' ? 'timeout' : 'unknown exit status';
       let reason = 'unclassified failure';
       if (/compression cannot be enabled when max [a-z ]+ is 1\b/i.test(stderr)) {
         reason = 'local logging driver conflict. max-file=1 requires compress=false';
@@ -55,11 +66,15 @@ function command(bin, args, options = {}) {
       throw new Error('A2 container start failed (' + status + '). ' + reason +
         '. Retain the recorded container ID and volume for review.');
     }
-    // CLI output can contain workflow content, IDs and login/setup links.
-    const block = error.stderr?.toString().match(/^Offline check blocked: (.{1,180})/m);
-    if (block) throw new Error(block[1]);
+    if (bin === 'docker' && args[2] === 'exec' && args[3] === '-i') {
+      // Accept only fixed diagnostics from the serialized program.
+      const block = error.stderr?.toString().match(
+        /^Offline check blocked: (version|signature|catalog|import|health|inventory) (timeout|exit \d+|missing executable or file|ReferenceError|TypeError|validation failed|unclassified failure)$/m);
+      if (block) throw new Error('A2 ' + block[1] + ' failed (' + block[2] + ')');
+      throw new Error('A2 runtime probe failed (' + status + ')');
+    }
     throw new Error(bin + ' ' + args.slice(bin === 'git' ? 0 : 2, bin === 'git' ? 1 : 4).join(' ') +
-      ' failed (' + (error.status ?? error.code ?? 'timeout') + ')');
+      ' failed (' + status + ')');
   }
 }
 
@@ -309,12 +324,14 @@ function inventory(flows) {
 }
 
 async function importOnly(flows, events, version) {
+  probe.phase = 'version';
   check(process.arch === 'arm64' && process.platform === 'linux' && process.getuid() !== 0, 'expected non-root Linux arm64');
   const dir = '/usr/local/lib/node_modules/n8n';
   check(fs.readdirSync('/home/node/.n8n').length === 0, 'empty storage required');
   const reported = command('n8n', ['--version']).split('\n').at(-1);
   check(reported === version && JSON.parse(fs.readFileSync(path.join(dir, 'package.json'))).version === version,
     'CLI or package version mismatch');
+  probe.phase = 'signature';
   const base = installed(dir, 'n8n-nodes-base');
   const file = base.pkg.n8n.nodes.find(f => f.endsWith('/Stripe/StripeTrigger.node.js'));
   check(file, 'Stripe Trigger absent from base package');
@@ -323,7 +340,9 @@ async function importOnly(flows, events, version) {
   const loaded = require(implementation);
   const stripe = await stripeProbe(loaded.StripeTrigger, events);
   check(stripe.mode === 'onReceived', 'trigger acknowledgement changed');
+  probe.phase = 'catalog';
   verifyCatalog(dir, flows);
+  probe.phase = 'import';
   check(!fs.existsSync('/home/node/.n8n/database.sqlite'), 'unexpected database before import');
   const stage = '/tmp/wa97c-drafts.json';
   fs.writeFileSync(stage, JSON.stringify(flows), { mode: 0o600, flag: 'wx' });
@@ -504,17 +523,26 @@ function start(image) {
 
 // Pass scripts and data to the sandbox through stdin. No bind mount, daemon
 // socket, credential export, user file or provider address enters the command.
-function inside(id, task, flows) {
-  const functions = [check, sha, command, stripeProbe, installed, verifyCatalog,
+function runtimeProgram(task, flows) {
+  const functions = [check, sha, failureReason, command, stripeProbe, installed, verifyCatalog,
     verifyStored, inventory, health, importOnly];
-  const input = [
+  return [
     "'use strict';",
+    "const { execFileSync } = require('node:child_process');",
+    "const probe = { phase: 'runtime' };",
     "const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');",
     "const equal=require('node:util').isDeepStrictEqual, ROOT='/home/node';",
     ...functions.map(fn => fn.toString()),
     'const flows=' + JSON.stringify(flows) + ';',
-    '(async()=>{' + task + '})().catch(e=>{console.error("Offline check blocked:",e.message.slice(0,180));process.exitCode=1});',
+    '(async()=>{' + task + '})().catch(error => {',
+    '  console.error("Offline check blocked:", probe.phase, failureReason(error));',
+    '  process.exitCode = 1;',
+    '});',
   ].join('\n');
+}
+
+function inside(id, task, flows) {
+  const input = runtimeProgram(task, flows);
   const output = command('docker', ['--context','desktop-linux','exec','-i',id,'node','-'],
     { input, timeout: 300000 });
   try { return JSON.parse(output); }
@@ -553,10 +581,10 @@ async function qualify(mode, arg) {
     const logs = docker('logs','--tail','200',id);
     if (/Registered runner "JS Task Runner"/.test(logs)) {
       let pid;
-      try { pid = inside(id, 'console.log(JSON.stringify(await health()))', []); } catch { /* booting */ }
+      try { pid = inside(id, 'probe.phase="health"; console.log(JSON.stringify(await health()))', []); } catch { /* booting */ }
       if (pid && pid === previous) {
         scoped(id,name,image);
-        const rows = inside(id, 'console.log(JSON.stringify(inventory(flows)))', flows);
+        const rows = inside(id, 'probe.phase="inventory"; console.log(JSON.stringify(inventory(flows)))', flows);
         scoped(id,name,image);
         console.log(JSON.stringify({version: VERSION, imageId: image, digest: DIGEST, network: 'none',
           at: new Date().toISOString(), hostPorts: 0, health: 'ok', readiness: 'ok', broker: 'ok', jsRegisteredAndLive: true, rows,
@@ -576,4 +604,4 @@ if (require.main === module) {
     'usage: plan | qualify | status FULL_ID');
   qualify(mode, arg).catch(error => { console.error('HOLD:', error.message); process.exitCode = 1; });
 }
-module.exports = { drafts, offline, verifyImage, isolation, verifyStored, stripeProbe, createArgs, DIGEST, IMAGE, SESSIONS, HOME };
+module.exports = { runtimeProgram, drafts, offline, verifyImage, isolation, verifyStored, stripeProbe, createArgs, DIGEST, IMAGE, SESSIONS, HOME };
