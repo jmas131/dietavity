@@ -86,6 +86,54 @@ test('A2 rejects malformed Config, malformed Volumes and unexpected mount paths'
   }
 });
 
+test('A2 local logs retain one 4 MiB file with compression explicitly disabled', () => {
+  const args = a2.createArgs('wa97c_a2_fixture', digest);
+  const options = args.flatMap((arg, index) => arg === '--log-opt' ? [args[index + 1]] : []);
+  assert.deepEqual(args.filter(arg => arg.startsWith('--log-driver')), ['--log-driver=local']);
+  assert.deepEqual(options.sort(), ['compress=false', 'max-file=1', 'max-size=4m']);
+  assert.ok(args.lastIndexOf('--log-opt') + 1 < args.indexOf(digest));
+  assert.ok(!args.some(arg => arg.startsWith('--log-opt=')), 'no duplicate overrides');
+});
+
+test('Docker start reports the logging conflict without exposing IDs, logs, commands or secrets', () => {
+  const helper = path.resolve(__dirname, '../docs/TICKET-97B3C-N8N.cjs');
+  const source = fs.readFileSync(helper, 'utf8');
+  const id = 'a'.repeat(64);
+  const original = 'failed to initialize logging driver:\ncompression cannot be enabled when max file count is 1';
+  const secret = 'fixture-private-value';
+  let failure;
+  // Exercise the CLI error path with an in-memory child-process stub only.
+  const fake = {
+    execFileSync(bin, args) {
+      assert.equal(bin, 'docker');
+      assert.deepEqual([...args], ['--context', 'desktop-linux', 'start', id]);
+      throw failure;
+    },
+  };
+  const client = require('node:vm').runInNewContext(source + '\ndocker;', {
+    __dirname: path.dirname(helper), module: { exports: {} },
+    require: key => key === 'node:child_process' ? fake : require(key),
+  });
+  for (const [stderr, state, expected] of [
+    [original, { status: 1 }, /max-file=1.*compress=false/],
+    ['failed to initialize logging driver: ' + secret, { status: 125 }, /logging driver/],
+    ['Offline check blocked: ' + secret, { status: 1 }, /unclassified/],
+    ['', { code: 'ETIMEDOUT' }, /timeout/],
+  ]) {
+    failure = Object.assign(new Error(secret), state, {
+      stderr: Buffer.from(stderr + '\nOffline check blocked: ' + secret + '\nhttps://invalid.example/' + secret),
+      stdout: Buffer.from(secret),
+    });
+    assert.throws(() => client('start', id), error => {
+      assert.match(error.message, /A2.*start/);
+      assert.match(error.message, expected);
+      if (state.status) assert.ok(error.message.includes('exit ' + state.status));
+      assert.doesNotMatch(error.message, /fixture-private|invalid\.example|Offline check blocked|https:|[a-f0-9]{64}/);
+      return true;
+    });
+  }
+});
+
 test('A2 requires a cached arm64 digest and zero published ports or nonlocal storage', () => {
   assert.equal(a2.DIGEST,'sha256:c3bbd8f0b599f729a494b6110e82f37ea7c3e3853ead29987942e9d5f5ef8efc');
   for (const image of [

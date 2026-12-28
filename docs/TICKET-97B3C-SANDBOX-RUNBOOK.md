@@ -535,6 +535,73 @@ node docs/TICKET-97B3C-N8N.cjs plan
 
 Require source SHA-256s and exact static counts for Sales (263 nodes / 298 edges), legacy Checkout Sandbox (27 / 28) and WhatsApp Payments (20 / 20). The helper compares each original to the Git blob at the application pin, checks inactivity, node uniqueness, typed edges and ports, parses JavaScript without evaluating it, verifies both legacy exclusions, the Sales reservation, three literal events, the terminating wake branch, one idempotent Checkout POST, bounded Stripe reads, one-minute recovery schedules and the notice path. The historical offline tests exercise payment projection and legacy routing against synthetic inputs. A plan result provides source evidence only.
 
+#### A2 startup hold and one-time retirement for the failed logging attempt
+
+The operator verified static workflows, A1 isolation, the cached image and creation of the dedicated A2 volume and container. Docker Desktop 29.8.0 rejected startup because compression was enabled with a single log file. The editor never started. Runtime, runner, installed Stripe checks and inactive imports remain pending. The corrected helper sets `--log-driver=local --log-opt max-size=4m --log-opt max-file=1 --log-opt compress=false` on each fresh A2 container. Docker defaults stay in place.
+
+**HOLD for independent approval.** The following destructive exception applies only to the two identifiers below. Keep the original creation receipt and sanitized failure evidence privately. After separate retirement approval, the operator and observer must compare both identifiers against that receipt, complete A2.0 at the reviewed commit and ensure exclusive control of local Docker Desktop. Run the block once from the clean checkout. Confirm each resource separately at the terminal. Any mismatch, missing evidence or partial removal requires a new review. Never start the failed container or reuse its storage.
+
+```bash
+python3 -I - <<'RETIRE_A2'
+import os, re, runpy
+from pathlib import Path
+
+cid = '2440ee81da34f5e94cdd141f7b67c5b9dbc8fb5f89cb1b6e89e8125ce59fc562'
+vol = 'wa97c_a2_a94bc6b78dd7c021fc012572'
+image = 'docker.n8n.io/n8nio/n8n@sha256:c3bbd8f0b599f729a494b6110e82f37ea7c3e3853ead29987942e9d5f5ef8efc'
+m = runpy.run_path('docs/TICKET-97B3C-MAC.py')
+docker, inspect, require = m['docker'], m['inspect'], m['require']
+require(not any(k.startswith('DOCKER_') for k in os.environ), 'clean terminal required')
+require(m['run']('docker', 'context', 'show') == m['CONTEXT'], 'wrong context')
+endpoint = docker('context', 'inspect', m['CONTEXT'], '--format', '{{.Endpoints.docker.Host}}')
+require(endpoint == 'unix://' + str(Path.home() / '.docker/run/docker.sock'), 'wrong endpoint')
+require(docker('version', '--format', '{{.Server.Version}}') == '29.8.0', 'wrong server')
+image_id = inspect('image', image, 'Id')[0]
+
+def volume_identity(consumer):
+    name, labels, driver, options, created = inspect('volume', vol, 'Name Labels Driver Options CreatedAt')
+    require(name == vol and labels.get(m['LABEL']) == vol and driver == 'local'
+            and not options and created, 'volume identity mismatch')
+    require(docker('ps', '-aq', '--no-trunc', '--filter', 'volume=' + vol) == consumer,
+            'unexpected volume attachment')
+    return labels, created
+
+def check_container():
+    fields = 'Id Name Image Config.Labels State RestartCount HostConfig.NetworkMode HostConfig.LogConfig Mounts'
+    actual, name, img, labels, state, restarts, network, log, mounts = inspect('container', cid, fields)
+    require(actual == cid and name == '/' + vol and img == image_id and labels.get(m['LABEL']) == vol
+            and network == 'none', 'wrong A2 container')
+    require(state['Status'] == 'created' and state['Pid'] == 0 and state['ExitCode'] == 128
+            and not state['Running'] and not state['Restarting'] and restarts == 0
+            and re.fullmatch(r'0001-01-01T00:00:00(\.0+)?Z', state['StartedAt']), 'start history mismatch')
+    opts = log['Config']
+    require(log['Type'] == 'local' and opts['max-file'] == '1' and opts['max-size'] == '4m'
+            and opts.get('compress', 'true') == 'true', 'unexpected log configuration')
+    disk = [mount for mount in mounts if mount['Type'] != 'tmpfs']
+    require(len(disk) == 1 and disk[0]['Type'] == 'volume' and disk[0]['Name'] == vol
+            and disk[0]['Destination'] == '/home/node/.n8n', 'unexpected storage')
+
+def confirm(target):
+    with open('/dev/tty') as tty:
+        print('Type the approved identifier to remove', target, flush=True)
+        require(tty.readline().strip() == target, 'confirmation mismatch')
+
+check_container()
+original = volume_identity(cid)
+confirm(cid)
+check_container()
+require(volume_identity(cid) == original, 'attached volume changed')
+require(docker('container', 'rm', cid) == cid, 'container removal unconfirmed')
+require(volume_identity('') == original, 'detached volume changed')
+confirm(vol)
+require(volume_identity('') == original, 'volume changed before removal')
+require(docker('volume', 'rm', vol) == vol, 'volume removal unconfirmed')
+print('Failed A2 pair retired. Hold for separate qualification approval.')
+RETIRE_A2
+```
+
+Keep A1, Ticket 98KD, historical volumes, networks, images and Docker settings intact. Leave both gates off. After separate approval, repeat A2.0 and A2.1 with fresh identifiers. Preserve all subsequent attempts for review.
+
 ### A2.1 · Operator commands after review
 
 | Input | Required value |

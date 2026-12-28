@@ -41,6 +41,20 @@ function command(bin, args, options = {}) {
       stdio: ['pipe', 'pipe', 'pipe'], ...options,
     }).trim();
   } catch (error) {
+    // Docker start errors are external input, even if they resemble our offline CLI marker.
+    if (bin === 'docker' && args[2] === 'start') {
+      const stderr = error.stderr?.toString() || '';
+      const status = Number.isInteger(error.status) ? 'exit ' + error.status :
+        error.code === 'ETIMEDOUT' ? 'timeout' : 'unknown exit status';
+      let reason = 'unclassified failure';
+      if (/compression cannot be enabled when max [a-z ]+ is 1\b/i.test(stderr)) {
+        reason = 'local logging driver conflict. max-file=1 requires compress=false';
+      } else if (/logging driver/i.test(stderr)) {
+        reason = 'logging driver initialization failed';
+      }
+      throw new Error('A2 container start failed (' + status + '). ' + reason +
+        '. Retain the recorded container ID and volume for review.');
+    }
     // CLI output can contain workflow content, IDs and login/setup links.
     const block = error.stderr?.toString().match(/^Offline check blocked: (.{1,180})/m);
     if (block) throw new Error(block[1]);
@@ -457,7 +471,7 @@ function scoped(id, name, image) {
 function createArgs(name, image) {
   return ['create','--pull=never','--platform','linux/arm64','--name',name,'--label',LABEL+'='+name,
     '--user','node','--init','--network','none','--restart=no',
-    '--log-driver=local','--log-opt','max-size=4m','--log-opt','max-file=1',
+    '--log-driver=local','--log-opt','max-size=4m','--log-opt','max-file=1','--log-opt','compress=false',
     '--cap-drop=ALL','--security-opt','no-new-privileges','--read-only',
     '--mount','type=volume,src='+name+',dst='+HOME,
     '--tmpfs','/home/node/.cache:rw,nosuid,nodev,uid=1000,gid=1000,mode=0700,size=256m',
