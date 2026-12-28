@@ -103,6 +103,110 @@ function runProgram(task, flows = []) {
   });
 }
 
+// One synthetic procfs tree per sample. Only the runner title, PID, state and ticks
+// come from the operator. Parent PID, parent ticks and executable paths are fixtures.
+function runnerSnapshot({ pid = '68', ticks = '310442', state = 'S', parent = '7',
+  title = 'n8n task-runner', editorParent = '1', editorState = 'S', editorTicks = '301000' } = {}) {
+  const stat = (id, name, status, ppid, start) =>
+    [id, '(' + name + ')', status, ppid, ...Array(17).fill('0'), start, '0'].join(' ');
+  return {
+    self: { exe: '/usr/local/bin/node' },
+    7: { exe: '/usr/local/bin/node', cmdline: 'node\0/usr/local/bin/n8n\0start\0',
+      stat: stat('7', 'n8n', editorState, editorParent, editorTicks) },
+    [pid]: { exe: '/usr/local/bin/node', cmdline: title + '\0\0',
+      stat: stat(pid, 'n8n task-runner', state, parent, ticks) },
+  };
+}
+
+test('serialized health accepts both operator snapshots and rejects lookalikes or dead runners', () => {
+  const foreign = runnerSnapshot();
+  foreign[68].exe = '/bin/sh';
+  const wrongEditor = runnerSnapshot();
+  wrongEditor[7].exe = '/tmp/node';
+  const duplicate = { ...runnerSnapshot(), ...runnerSnapshot({ pid: '69' }) };
+  const cases = [
+    runnerSnapshot(), runnerSnapshot(),
+    runnerSnapshot({ title: '/usr/local/bin/node\0/app/@n8n/task-runner/dist/start.js' }),
+    runnerSnapshot({ title: 'n8n task-runner copy' }), runnerSnapshot({ title: 'n8n task-runner\0extra' }),
+    runnerSnapshot({ title: 'node\0-e\0process.env.task-runner' }),
+    runnerSnapshot({ state: 'Z' }), runnerSnapshot({ state: 'T' }), runnerSnapshot({ ticks: 'missing' }),
+    runnerSnapshot({ parent: '1' }), runnerSnapshot({ parent: '55' }), runnerSnapshot({ editorParent: '8' }),
+    runnerSnapshot({ editorState: 'Z' }), runnerSnapshot({ editorTicks: '310443' }),
+    foreign, wrongEditor, duplicate,
+  ];
+  const result = runProgram(`
+    require('node:os').networkInterfaces = () => ({ lo: [] });
+    const endpoints = [];
+    globalThis.fetch = async url => {
+      endpoints.push(url);
+      return { status: 200, json: async () => ({ status: 'ok' }) };
+    };
+    const identities = [];
+    for (const snapshot of flows) {
+      fs.readdirSync = () => Object.keys(snapshot);
+      fs.readlinkSync = file => snapshot[file.split('/')[2]].exe;
+      fs.readFileSync = file => {
+        if (file === '/proc/net/route') return 'Iface Destination\\n';
+        const [, , pid, field] = file.split('/');
+        return snapshot[pid][field];
+      };
+      try { identities.push(await health()); } catch { identities.push(null); }
+    }
+    console.log(JSON.stringify({ identities, endpoints }));
+  `, cases);
+  assert.equal(result.status, 0, result.stderr);
+  const { identities, endpoints } = JSON.parse(result.stdout);
+  assert.deepEqual(identities.slice(0, 3), Array(3).fill('68:310442:7:301000'));
+  assert.ok(identities.slice(3).every(value => value === null));
+  assert.deepEqual(endpoints.slice(0, 3), [
+    'http://127.0.0.1:5678/healthz', 'http://127.0.0.1:5678/healthz/readiness', 'http://127.0.0.1:5679/healthz',
+  ]);
+});
+
+test('read-only A2 status requires consecutive registration and matching runner and parent identities', async () => {
+  const source = fs.readFileSync(path.resolve(__dirname, '../docs/TICKET-97B3C-N8N.cjs'), 'utf8');
+  const id = 'e'.repeat(64);
+  const observed = '68:310442:7:301000';
+  const samples = [
+    observed, '69:310442:7:301000', observed, '68:310441:7:301000',
+    observed, '68:310442:8:301000', observed, '68:310442:7:300999',
+    observed, 'no registration', observed, 'failed health', observed, observed,
+  ];
+  const attempts = samples.length;
+  const calls = [];
+  const context = {
+    __dirname, module: { exports: {} }, console: { log() {} },
+    require: key => {
+      assert.ok(key.startsWith('node:'));
+      return key === 'node:child_process' ? { execFileSync: assert.fail } : require(key);
+    },
+    setTimeout: resolve => resolve(), samples, calls,
+  };
+  const status = require('node:vm').runInNewContext(source + `
+    packet = desktop = existingDB = () => {};
+    offline = () => [];
+    verifyImage = () => 'image';
+    selected = kind => kind === 'container' ? ['/' + PREFIX + 'a'.repeat(24)] : [];
+    scoped = () => calls.push('scope');
+    docker = action => {
+      calls.push(action);
+      if (action !== 'logs' || !samples.length) throw Error('unexpected Docker command or excess polling');
+      if (samples[0] === 'no registration') { samples.shift(); return ''; }
+      return 'Registered runner "JS Task Runner"';
+    };
+    inside = (id, task) => {
+      if (task.includes('inventory(flows)')) { calls.push('inventory'); return []; }
+      if (!task.includes('await health()')) throw Error('unexpected container command');
+      const value = samples.shift();
+      if (value === 'failed health') throw Error('not ready');
+      return value;
+    };
+    qualify;
+  `, context);
+  await status('status', id);
+  assert.deepEqual(calls, ['scope', ...Array(attempts).fill('logs'), 'scope', 'inventory', 'scope']);
+});
+
 test('serialized A2 program launches a real CLI from a fresh Node process', () => {
   const result = runProgram(`
     probe.phase = 'version';

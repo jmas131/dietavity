@@ -515,7 +515,38 @@ db97 -i -f - < "$R/evidence.sql"
 
 ## A2 · Offline n8n runtime qualification
 
-**HOLD for independent review before the operator runs Docker.** A1 remains **PASS**. This is a new SQLite-only editor instance. Keep the existing DB directory, its sole-member bridge, Gate 1 and Gate 2, Ticket 98KD and historical resources intact. The [offline helper](TICKET-97B3C-N8N.cjs) reads only the original directory identity, `db.id` and `network.id` plus selected Docker inventory fields for A1. It never opens a PostgreSQL connection, edits a run file, enters the DB container, uses an existing editor volume or attaches anything to the DB network. The application export remains at the A1 source pin.
+**HOLD for independent review before the operator runs Docker.** A1 remains **PASS**. The isolated SQLite-only editor is already running. Keep the existing DB directory, its sole-member bridge, Gate 1 and Gate 2, Ticket 98KD and historical resources intact. The [offline helper](TICKET-97B3C-N8N.cjs) reads only the original directory identity, `db.id` and `network.id` plus selected Docker inventory fields for A1. It never opens a PostgreSQL connection, edits a run file, enters the DB container or attaches anything to the DB network. The application export remains at the A1 source pin.
+
+### Current A2 handoff · Read-only status after independent review
+
+Preserve the running editor `e927500475cf…d9e6ab36`, its dedicated SQLite volume and the three imported inactive workflows. Keep A1 isolated, both gates OFF and Stripe ingress **HOLD**. The previous retirement, fresh-start and `qualify` blocks below are historical for this run. Skip them. The helper revision changes the local observer only. Record the original qualification commit and the new observation commit separately.
+
+| Operator evidence | Recorded outcome |
+|---|---|
+| Health | HTTP 200 and JSON `status: ok` at `127.0.0.1:5678/healthz`, `127.0.0.1:5678/healthz/readiness` and `127.0.0.1:5679/healthz`. |
+| Registration and process | Startup logged `Registered runner "JS Task Runner"`. Two snapshots both showed `n8n task-runner`, PID `68`, start ticks `310442` and sleeping state `S`. The previous helper required a Node argv prefix and missed the rewritten title. |
+| Network | The operator saw only `lo` and no IPv4 default route. |
+| Offline signing | The installed trigger accepted an unsigned event with no signing secret configured. **Stripe ingress remains on HOLD.** Require separate evidence of fail-closed rejection and endpoint-secret persistence before enabling ingress. Keep configured-secret results tied to the original fixture report. |
+
+**Pending independent review.** After review, complete A2.0 at the reviewed helper revision, using the same local checkout, application source pin, cached image and private run records. Compare the full ID against the original creation receipt. Run this single read-only check on the existing editor. It inspects logs, probes loopback, checks process identity and reads SQLite in read-only mode. It skips import and startup approval.
+
+```bash
+(
+  set -eu
+  set +x
+  printf 'Existing full A2 container ID from the private receipt: '
+  IFS= read -r a2id
+  case "$a2id" in
+    e927500475cf*d9e6ab36) ;;
+    *) echo 'HOLD. Unexpected A2 ID.' >&2; exit 1 ;;
+  esac
+  node docs/TICKET-97B3C-N8N.cjs status "$a2id"
+)
+```
+
+Require two consecutive samples 2.5 seconds apart with the registration log, all three healthy endpoints and exactly one live runner. The probe checks the exact title or original Node runner script, compares both executable links to the probe’s Node binary and checks the runner’s direct parent against the pinned `--init` and `exec n8n start` process tree. Runner and parent PIDs and start ticks must match across samples. The observed PID and ticks are reference evidence only. The revised executable and parent checks await operator confirmation.
+
+Keep the original import and signature report alongside the new status report. On any mismatch retain the existing resources and report HOLD for review. Provider delivery, job execution and ingress remain outside this check. Stop before connected testing.
 
 ### A2.0 · Operator packet and offline plan
 
@@ -535,7 +566,7 @@ node docs/TICKET-97B3C-N8N.cjs plan
 
 Require source SHA-256s and exact static counts for Sales (263 nodes / 298 edges), legacy Checkout Sandbox (27 / 28) and WhatsApp Payments (20 / 20). The helper compares each original to the Git blob at the application pin, checks inactivity, node uniqueness, typed edges and ports, parses JavaScript without evaluating it, verifies both legacy exclusions, the Sales reservation, three literal events, the terminating wake branch, one idempotent Checkout POST, bounded Stripe reads, one-minute recovery schedules and the notice path. The historical offline tests exercise payment projection and legacy routing against synthetic inputs. A plan result provides source evidence only.
 
-#### A2 startup history and one-time retirement for the serialized runtime failure
+#### Historical only · A2 startup history and one-time retirement for the serialized runtime failure
 
 The operator verified static workflows, A1 isolation, the cached image and creation of the dedicated A2 volume and container. Docker Desktop 29.8.0 rejected startup because compression was enabled with a single log file. The editor never started. Runtime, runner, installed Stripe checks and inactive imports remain pending. The corrected helper sets `--log-driver=local --log-opt max-size=4m --log-opt max-file=1 --log-opt compress=false` on each fresh A2 container. Docker defaults stay in place.
 
@@ -625,11 +656,11 @@ print('Failed A2 pair retired. Hold for separate qualification approval.')
 RETIRE_A2
 ```
 
-Keep A1, Ticket 98KD, historical volumes, networks, images and Docker settings intact. Leave both gates off. **Fresh retry requires separate approval.** Repeat A2.0 and the A2.1 image preflight from the reviewed checkout. Require the child-process regression to pass. Run `qualify` once with the same pinned image and record the new ID and volume. A collision requires review. Repeat `status` only for the new successful ID. Retain the new pair on either outcome.
+Keep A1, Ticket 98KD, historical volumes, networks, images and Docker settings intact. Leave both gates off. **Historical retry only. Skip for the preserved editor.** Repeat A2.0 and the A2.1 image preflight from the reviewed checkout. Require the child-process regression to pass. Run `qualify` once with the same pinned image and record the new ID and volume. A collision requires review. Repeat `status` only for the new successful ID. Retain the new pair on either outcome.
 
 The helper reports `version` for platform, empty storage and CLI/package checks, `signature` for the installed trigger and synthetic fixtures, `catalog` for installed node versions and `import` for staging, inactive CLI import and SQLite verification. Record the phase and sanitized reason. Only an actual `ETIMEDOUT` indicates a command timeout. Treat a failed import as potentially partial. Keep the gate closed and preserve evidence for review.
 
-### A2.1 · Operator commands after review
+### A2.1 · Historical creation procedure · skip for the preserved editor
 
 | Input | Required value |
 |---|---|
@@ -665,25 +696,13 @@ The helper reports `version` for platform, empty storage and CLI/package checks,
 
 Record the new volume name and full 64-character container ID privately. The startup gate keeps the editor stopped while the helper verifies the CLI and package versions, checks the installed Stripe implementation and node catalog, performs an inactive CLI import and checks the stored records. Only a clean inventory releases the editor process. Allow five minutes for the CLI stage and another 150 seconds for registration. A stage failure prints HOLD; the runner never repairs, retries the import, removes resources or reconnects the DB. Keep the failed A2 resources isolated for independent inspection. Never reuse the volume or attach internet access to debug a failure.
 
-**Repeat the local health and persisted-state checks** from the same PR revision using the recorded ID. This command does not import again, restart n8n or send a task. Require the qualification report and the repeat report together. Status alone cannot supply Stripe implementation or import evidence.
-
-```bash
-(
-  set -eu
-  set +x
-  printf 'Full A2 container ID from the approved run: '
-  IFS= read -r a2id
-  node docs/TICKET-97B3C-N8N.cjs status "$a2id"
-)
-```
-
 ### A2.2 · Acceptance record
 
 | Layer | Evidence required from this installed image |
 |---|---|
 | Runtime and isolation | Record packet head, image ID and repository digest, Linux arm64, actual CLI and package 2.50.12, bundled Node and base package revisions. Require a single local named disk, no published ports, no other network, only loopback, no restarts, and unchanged A1 identity and membership before and after. |
 | Health | Require HTTP 200 and JSON status `ok` for editor `/healthz` and `/healthz/readiness` on 5678 and the task broker `/healthz` on 5679, all from inside the container. A healthy editor alone does not qualify the broker. [n8n health checks](https://docs.n8n.io/hosting/logging-monitoring/monitoring/) |
-| JavaScript task runner | Require the JS registration log and the same live JS child process in two consecutive healthy samples. Record broker, registration and liveness independently of the version. The pinned Code nodes are JavaScript. Python runner qualification and actual job execution remain outside this test. Internal mode is a local qualification choice. [Runner configuration](https://docs.n8n.io/hosting/configuration/environment-variables/task-runners/) |
+| JavaScript task runner | Require the JS registration log and the same live JS child and editor parent in two consecutive healthy samples, matching both PIDs and both start ticks. Record broker, registration and liveness independently of the version. The pinned Code nodes are JavaScript. Python runner qualification and actual job execution remain outside this test. Internal mode is a local qualification choice. [Runner configuration](https://docs.n8n.io/hosting/configuration/environment-variables/task-runners/) |
 | Import | Require all 310 node types and versions to match the installed catalog, three inactive rows with no active version, every node disabled, intact projected parameters and connection graphs, zero credential bindings, empty static and pinned data, zero saved credentials, zero registered webhooks and zero executions. The checks run after CLI import and again after startup. A rejected import, dropped literal, schedule, link, silent version migration, retry, unexpected execution or provider reference is a hold. [CLI import](https://docs.n8n.io/hosting/cli-commands/) |
 | Boundaries | Treat the terminal JSON as redacted evidence. Record only versions, source/module hashes, counts, option names, result categories, UTC time and masked run IDs. Keep logs, config, generated key, raw exports and full identifiers private. Require no provider, legacy, shared network or production change. |
 

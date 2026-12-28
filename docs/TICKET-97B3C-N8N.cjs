@@ -356,6 +356,47 @@ async function importOnly(flows, events, version) {
     base: base.pkg.version, moduleHash: sha(fs.readFileSync(implementation)), stripe, stored }));
 }
 
+function runnerIdentity(proc) {
+  const node = proc.readlinkSync('/proc/self/exe');
+  check(path.basename(node) === 'node', 'unexpected probe executable');
+
+  function live(pid) {
+    const stat = proc.readFileSync('/proc/' + pid + '/stat', 'utf8');
+    // The comm field can contain spaces and parentheses. Fields 3, 4 and 22 follow it.
+    const fields = stat.slice(stat.lastIndexOf(') ') + 2).split(' ');
+    check(stat.startsWith(pid + ' (') && ['R','S','D'].includes(fields[0]) &&
+      /^[1-9]\d*$/.test(fields[19]) && proc.readlinkSync('/proc/' + pid + '/exe') === node,
+      'invalid Node process or start ticks');
+    return { parent: fields[1], ticks: fields[19] };
+  }
+
+  const matches = [];
+  for (const pid of proc.readdirSync('/proc').filter(name => /^[1-9]\d*$/.test(name))) {
+    let argv;
+    try {
+      argv = proc.readFileSync('/proc/' + pid + '/cmdline', 'utf8').split('\0').filter(Boolean);
+    } catch (error) {
+      if (error.code === 'ENOENT') continue; // An unrelated process exited during the scan.
+      throw error;
+    }
+    const titled = argv.length === 1 && argv[0] === 'n8n task-runner';
+    const script = argv.slice(1).find(arg => !arg.startsWith('-'));
+    const original = path.basename(argv[0] || '') === 'node' &&
+      /(?:^|\/)task-runner\/dist\/start\.js$/.test(script || '');
+    if (!titled && !original) continue;
+
+    const child = live(pid);
+    check(/^[1-9]\d*$/.test(child.parent) && child.parent !== pid && child.parent !== '1',
+      'missing runner parent');
+    // --init owns PID 1 and the startup shell execs n8n start in place.
+    const editor = live(child.parent);
+    check(editor.parent === '1' && BigInt(editor.ticks) <= BigInt(child.ticks), 'unexpected editor ancestry');
+    matches.push([pid, child.ticks, child.parent, editor.ticks].join(':'));
+  }
+  check(matches.length === 1, 'expected one live JavaScript task runner');
+  return matches[0];
+}
+
 async function health() {
   check(fs.readFileSync('/proc/net/route','utf8').trim().split('\n').slice(1)
     .every(line => line.trim().split(/\s+/)[1] !== '00000000'), 'unexpected IPv4 default route');
@@ -367,17 +408,7 @@ async function health() {
     });
     if (response.status !== 200 || (await response.json()).status !== 'ok') throw Error('not ready');
   }
-  const children = fs.readdirSync('/proc').filter(x => /^\d+$/.test(x));
-  const runner = children.find(pid => {
-    try {
-      const cmd = fs.readFileSync('/proc/' + pid + '/cmdline').toString().split('\0');
-      return cmd[0].endsWith('node') && cmd.slice(1).some(s => s.includes('task-runner') && !s.includes('process.env'));
-    } catch { return false; }
-  });
-  check(runner, 'live JavaScript task runner missing');
-  const state = fs.readFileSync('/proc/' + runner + '/stat', 'utf8').split(') ').at(-1).split(' ');
-  check(['R','S','D'].includes(state[0]), 'task runner not live');
-  return runner + ':' + state[19];
+  return runnerIdentity(fs);
 }
 
 
@@ -525,7 +556,7 @@ function start(image) {
 // socket, credential export, user file or provider address enters the command.
 function runtimeProgram(task, flows) {
   const functions = [check, sha, failureReason, command, stripeProbe, installed, verifyCatalog,
-    verifyStored, inventory, health, importOnly];
+    verifyStored, inventory, runnerIdentity, health, importOnly];
   return [
     "'use strict';",
     "const { execFileSync } = require('node:child_process');",
@@ -579,10 +610,10 @@ async function qualify(mode, arg) {
   let previous;
   while (Date.now() < deadline) {
     const logs = docker('logs','--tail','200',id);
+    let identity;
     if (/Registered runner "JS Task Runner"/.test(logs)) {
-      let pid;
-      try { pid = inside(id, 'probe.phase="health"; console.log(JSON.stringify(await health()))', []); } catch { /* booting */ }
-      if (pid && pid === previous) {
+      try { identity = inside(id, 'probe.phase="health"; console.log(JSON.stringify(await health()))', []); } catch { /* booting */ }
+      if (identity && identity === previous) {
         scoped(id,name,image);
         const rows = inside(id, 'probe.phase="inventory"; console.log(JSON.stringify(inventory(flows)))', flows);
         scoped(id,name,image);
@@ -591,8 +622,8 @@ async function qualify(mode, arg) {
           credentials: 0, registeredWebhooks: 0, executions: 0, providerQualification: 'HOLD'}));
         return;
       }
-      previous = pid;
     }
+    previous = identity;
     await new Promise(resolve => setTimeout(resolve, 2500));
   }
   throw Error('editor, broker or registered JavaScript child unavailable');
