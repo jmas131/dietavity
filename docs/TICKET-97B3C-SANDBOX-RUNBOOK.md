@@ -2,7 +2,7 @@
 
 **Operator review copy · HOLD · PR #32 · original application checkpoint `1c80b11e09f3b448085445f219137f5c26db0389`**
 
-## Operator checkpoint · database PASS · hold for independent review
+## Operator checkpoint · A1 and A2 PASS · A3.0 independent review
 
 **Preserve the existing run** `/private/tmp/wa97c.z592njb1`. The operator qualified database preparation on PR #32 at `658b17e` with the approved Supabase PostgreSQL 17 Docker image. All three payment migrations matched the pinned application snapshot. Operator checks passed for SCRAM, logical isolation and the absence of host publications. The atomic restore committed after the ownership, grants, RLS and gate assertions passed. The operator supplied this independent read-only verification row.
 
@@ -12,14 +12,14 @@ wa97c_sandbox|supabase_admin|wa97c|f|off|off|0|0|0|t|t|t|t
 
 The commercial policy evaluated to false, both settings were off, and the snapshot held zero checkout attempts, messages and entitlements. All four contract checks returned true. At `658b17e` the final client command sent literal backslash-n characters after commit. The independent observation closes the database checkpoint. The corrected automated verification has offline regression coverage and awaits independent review. Preserve the original log and run IDs. Skip fresh allocation, restore, migration replay, disposal and retry for this run. Leave its database, volume, container, bridge, credentials and private directory intact.
 
-### Next review · isolated n8n and Stripe sandbox
+### Independent review · A2 closed and A3.0 design on HOLD
 
-**Current status: A2 operator packet prepared, offline image run pending review.** Use the updated PR checkout for the reviewed instructions. The existing private directory contains the pinned application export. Keep the two separate. The following handoff grants no authority to start containers, attach networks, change roles, publish workflows, contact providers or change either gate.
+**A1 and A2 are operator-verified PASS. Stripe ingress is HOLD.** Preserve the original A1 database and the running, disconnected A2 editor, its volume and three unpublished workflows. No repeat qualification, retirement, activation or network change is needed. The operator may review [A2 evidence](#a2--offline-n8n-runtime-qualification) and the [A3.0 design](#a30--stripe-ingress-decision--design-only--hold). Stop before implementation.
 
 | Checkpoint | Operator preparation and acceptance criteria | Hold condition |
 |---|---|---|
-| [A2 offline](#a2--offline-n8n-runtime-qualification) | Independent review, local approved artifact, Docker network none, private storage, no credentials or integrations. Start with the offline plan below. | Hold before operator execution. Record actual runtime evidence separately from local regressions. |
-| A3 connected design | Separate review of network, signing, restricted role scope and the disposable account before any connectivity. | Missing routing or credentials. Preserve the sealed A2 instance and A1 state. |
+| [A2 offline](#a2--offline-n8n-runtime-qualification) | Operator PASS at `eb21ea8`. Keep private storage, network none and zero bindings. | Preserve the successful runtime. |
+| A3.0 design | Compare signing controls, routing, test scopes and failure evidence. | Independent review required. Stripe ingress HOLD. |
 | B and C | Distinct approvals for transport and integrated sandbox payment exercises. | Both commercial gates off, no publication and no provider activity. |
 
 **Launch remains blocked pending O4.** The operator observed terminal voucher expiry with a complete, unpaid Checkout Session. The draft now checks authenticated evidence for that state. A provider-only observation cannot establish that the application releases the correct reservation or handles late settlement. Require independent review and [O4](#o4--required-repurchase-proof) in the isolated integrated sandbox.
@@ -31,8 +31,8 @@ This is a plan for a named sandbox operator and an independent observer. Prepara
 | Stage | Entry condition | Exit evidence |
 |---|---|---|
 | A1 · Database | Isolated local project, pinned source, synthetic data | Operator PASS, commercial and test-payment gates off |
-| A2 · Offline qualification | Independent review of this packet | Runtime health, JavaScript runner, installed Trigger and three unpublished round trips |
-| A3 · Later integration | Separate network and credential review | Reviewed test-only bindings and approved isolation, gates off |
+| A2 · Offline qualification | Operator PASS at `eb21ea8` | Health, runner registration and liveness, three inactive imports and isolation verified |
+| A3.0 · Design only | Independent architecture review | No authorization for connected work. Both gates OFF |
 | B · Prove transport | Separate approval for isolated accounts, registration and sandbox traffic | Invalid signatures rejected, valid signatures accepted across restart, actual event set and fallback recorded |
 | C · Prove checkout | Separate authorization for **both** gates in this sandbox only, fresh identity and agreed message budget | Payment, access, delivery and historical isolation evidence for every row below |
 | D · Close | Every stop, failure or completion | Provider endpoints removed, stack disposed, redacted evidence and exceptions submitted |
@@ -515,38 +515,20 @@ db97 -i -f - < "$R/evidence.sql"
 
 ## A2 · Offline n8n runtime qualification
 
-**HOLD for independent review before the operator runs Docker.** A1 remains **PASS**. The isolated SQLite-only editor is already running. Keep the existing DB directory, its sole-member bridge, Gate 1 and Gate 2, Ticket 98KD and historical resources intact. The [offline helper](TICKET-97B3C-N8N.cjs) reads only the original directory identity, `db.id` and `network.id` plus selected Docker inventory fields for A1. It never opens a PostgreSQL connection, edits a run file, enters the DB container or attaches anything to the DB network. The application export remains at the A1 source pin.
+**PASS · operator verified on draft PR #32 at `eb21ea8`.** Preserve the verified A1 database, its existing network membership and the successful A2 container (`e927500475cf…d9e6ab36`) with its dedicated storage and imported workflows. Keep the private receipts and full IDs with the operator. Both `app.dietavity_commercial_episode_enabled` and `app.wa_test_payments` remain **OFF**. Preserve Ticket 98KD and historical resources.
 
-### Current A2 handoff · Read-only status after independent review
-
-Preserve the running editor `e927500475cf…d9e6ab36`, its dedicated SQLite volume and the three imported inactive workflows. Keep A1 isolated, both gates OFF and Stripe ingress **HOLD**. The previous retirement, fresh-start and `qualify` blocks below are historical for this run. Skip them. The helper revision changes the local observer only. Record the original qualification commit and the new observation commit separately.
-
-| Operator evidence | Recorded outcome |
+| Operator observation | A2 evidence |
 |---|---|
-| Health | HTTP 200 and JSON `status: ok` at `127.0.0.1:5678/healthz`, `127.0.0.1:5678/healthz/readiness` and `127.0.0.1:5679/healthz`. |
-| Registration and process | Startup logged `Registered runner "JS Task Runner"`. Two snapshots both showed `n8n task-runner`, PID `68`, start ticks `310442` and sleeping state `S`. The previous helper required a Node argv prefix and missed the rewritten title. |
-| Network | The operator saw only `lo` and no IPv4 default route. |
-| Offline signing | The installed trigger accepted an unsigned event with no signing secret configured. **Stripe ingress remains on HOLD.** Require separate evidence of fail-closed rejection and endpoint-secret persistence before enabling ingress. Keep configured-secret results tied to the original fixture report. |
+| Focused checks and version | 24/24 passed. Installed n8n `2.50.12`. |
+| Loopback health | Editor health and readiness on 5678 and broker health on 5679 returned HTTP 200 with `status: ok`. |
+| Runner | `Registered runner "JS Task Runner"` and `jsRegisteredAndLive: true`. Both operator samples showed `n8n task-runner`, PID 68, start ticks 310442, state S. |
+| SQLite inventory | Three inactive, unpublished workflows with 310 nodes. Zero credentials, executions or registered webhooks. |
+| Isolation | Network `none`, zero published ports, only loopback, no IPv4 default route. Operator confirmed unchanged A1 database membership. |
+| Offline Stripe finding | The installed trigger accepted an unsigned fixture when signing material was absent. **Stripe ingress HOLD**. |
 
-**Pending independent review.** After review, complete A2.0 at the reviewed helper revision, using the same local checkout, application source pin, cached image and private run records. Compare the full ID against the original creation receipt. Run this single read-only check on the existing editor. It inspects logs, probes loopback, checks process identity and reads SQLite in read-only mode. It skips import and startup approval.
+The offline result covers the installed editor and inactive projections. Retain the private CLI, module and fixture reports with their original observation times. Endpoint registration, subscribed event set, signing-secret survival and provider delivery still require separate evidence. No workflow execution or payment was needed to close A2.
 
-```bash
-(
-  set -eu
-  set +x
-  printf 'Existing full A2 container ID from the private receipt: '
-  IFS= read -r a2id
-  case "$a2id" in
-    e927500475cf*d9e6ab36) ;;
-    *) echo 'HOLD. Unexpected A2 ID.' >&2; exit 1 ;;
-  esac
-  node docs/TICKET-97B3C-N8N.cjs status "$a2id"
-)
-```
-
-Require two consecutive samples 2.5 seconds apart with the registration log, all three healthy endpoints and exactly one live runner. The probe checks the exact title or original Node runner script, compares both executable links to the probe’s Node binary and checks the runner’s direct parent against the pinned `--init` and `exec n8n start` process tree. Runner and parent PIDs and start ticks must match across samples. The observed PID and ticks are reference evidence only. The revised executable and parent checks await operator confirmation.
-
-Keep the original import and signature report alongside the new status report. On any mismatch retain the existing resources and report HOLD for review. Provider delivery, job execution and ingress remain outside this check. Stop before connected testing.
+**Preservation hold.** The procedures below through A2.3 are historical reference only. Skip all of them for this handoff, including retirement and fresh starts. Continue directly to [A3.0 review](#a30--stripe-ingress-decision--design-only--hold).
 
 ### A2.0 · Operator packet and offline plan
 
@@ -719,11 +701,61 @@ Record installed `stripeTrigger` type version, base package version, compiled-fi
 
 The tagged [Stripe Trigger](https://github.com/n8n-io/n8n/blob/n8n%402.50.12/packages/nodes-base/nodes/Stripe/StripeTrigger.node.ts), [signing helper](https://github.com/n8n-io/n8n/blob/n8n%402.50.12/packages/nodes-base/nodes/Stripe/StripeTriggerHelpers.ts) and [timestamp verifier](https://github.com/n8n-io/n8n/blob/n8n%402.50.12/packages/nodes-base/utils/webhook-signature-verification.ts) provide review expectations. Record the actual image observations independently. Stripe’s [raw-body requirement](https://docs.stripe.com/webhooks/signature) applies separately at the later TLS boundary.
 
-**A2 STOP.** Give the independent reviewer both reports, digests, UTC observation times, any option or signature caveats and a signed HOLD/PASS per offline row. Leave every draft disabled. Do not sign in, expose a port, attach a bridge, test credentials, execute a workflow or continue into the integrated instructions. Any missing runtime observation stays UNRUN.
+**A2 closed.** Retain the private reports, digests and redacted observations. Preserve both environments, disabled workflows and both gates OFF. Stripe ingress stays on HOLD.
 
-## A3 · Integrated sandbox prerequisites · separate authorization required
+## A3.0 · Stripe ingress decision · design only · HOLD
 
-This is a future design review. The A2 instance stays sealed. A separately approved integration instance needs independent storage and keys. Any change to the retained database or Docker resources, including attaching a client to its network, needs prior explicit authorization. Neither gate may be enabled here.
+**Recommendation for review.** Retain scheduled reconciliation as the recovery path even if ingress stays closed indefinitely. For a later sandbox transport test, prefer a single raw-body verification route in the existing Node/Express architecture, followed by one private authenticated n8n wake receiver. This is a proposed scope change to the reviewed native Trigger path. It needs independent approval before implementation. There is no new listener, tunnel, queue, database or proxy to provision at A3.0. If approved isolated hosting or enforceable egress controls are unavailable, keep ingress closed and report the missing control.
+
+### What each option must prove
+
+| Decision | Native Stripe Trigger with enforced signing | Minimal Node raw-body verifier (preferred) |
+|---|---|---|
+| Subscription | The pinned menu omits both asynchronous options. A2 established that literal event names can reach the handler offline. Only Stripe endpoint readback can establish the subscription. Test the literal array through import, save, publish, endpoint readback and restart. Try the evaluated array only in a separate reviewed copy. | The sandbox owner manages one explicit endpoint, separately from n8n publication. Its event list is independent of the selector. Replace only the wake trigger in a future generated sandbox worker with a private authenticated Webhook. |
+| Missing signing material | A2 observed unsigned acceptance. Require an independent mandatory verifier **before** the Trigger or a reviewed, pinned fail-closed upstream correction. A downstream IF, startup check alone, credential label, IP allowlist or hidden URL cannot enforce this. | Verify each request before parsing, internal forwarding or database access. With no endpoint secret, fail readiness and refuse the request even after restart. |
+| Persistence and access | Automatic registration returns a secret into node static data. Protect the editor DB, stable encryption key and any credential fallback. Treat static data as sensitive. Prove secret recovery for the same endpoint, including the existing-endpoint path. Hold on drift, lost state or conflicting sources. Native also needs scoped endpoint lifecycle permissions. | The verifier alone reads the endpoint secret from a persistent sandbox secret store. No Stripe API key at this boundary. n8n receives only a validated hint. A dedicated internal credential authenticates the hop. |
+| Cost and residual risk | Keeps the generated graph if a suitable mandatory signing control already exists. Otherwise adds a second verifier while retaining registration, secret synchronization, selector and early-ack risks. | Adds one small handler, one private binding and tests. It avoids the generated Trigger’s optional verification path and endpoint-management key. n8n retains Checkout creation, polling, payment decisions and notices. |
+
+**One owner, one destination.** For the recommended path keep the native subscription absent. Never run both paths in parallel or expose an alternate test URL. In a future approved generator revision, replace `Stripe Sandbox Wake` and map the authenticated minimal payload into the single existing `Wake Matching Session` branch. Keep the historical routes isolated. An independently reviewed native alternative must meet the same negative tests at its outermost boundary and forbid direct access to the Trigger. The native `onReceived` response can precede the SQL call.
+
+**Subscription evidence.** A successful import preserves strings. A positive offline fixture shows that a handler can filter them. Neither proves subscription or delivery. Require a redacted comparison of the intended set, Stripe’s stored set and the per-type delivery results before and after restart. If the native path drops a value, keep it blocked. Completion alone can arrive while payment is pending. Record a completed-only experiment as partial coverage, never as asynchronous qualification. Polling remains available without a webhook.
+
+### Scope of the future receiver
+
+1. **One public route.** Use an approved, separately isolated sandbox instance of the existing Node stack. Route only HTTPS POST on one exact sandbox hostname and path through the existing TLS edge. Limit request size, rate and duration. Disable body logging, caching, redirects, decompression and rewriting. Keep editor, API, broker, internal webhook and test paths unreachable from outside. The current [Express bootstrap](../server.js) installs [global JSON parsing](../lib/conversation-engine-v4/transport.js) early. A later route must receive a bounded raw Buffer before those parsers and reject unsupported encodings. Scope that change to the sandbox route. Never mount a production environment or give the handler ledger or Supabase access.
+2. **Verify before use.** Prefer the official Stripe Node webhook verifier with the original bytes, `Stripe-Signature` and the exact endpoint’s signing secret. Review the dependency separately. Require a synchronized clock, a nonzero five-minute tolerance and an explicit future-skew bound. Missing, blank, unreadable or inconsistent secret configuration closes readiness and returns 503. Missing, malformed, stale, future, tampered or wrong-secret signatures return 401. Reject oversized or malformed bodies. Any verification error terminates the request before n8n, SQL, credential lookup for payments or event-driven work. Suppress raw exceptions, signatures, payloads and personal data.
+3. **Constrain the signed event.** Pin a single direct-account sandbox destination, event format and API version. Require exactly `checkout.session.completed`, `checkout.session.async_payment_succeeded` and `checkout.session.async_payment_failed` in the endpoint’s actual `enabled_events`. Reject wildcards. Require a test event, test Checkout Session, correct object kinds, bounded event and Session identifiers and expected version. Reject live, foreign, Connect, organization-context or unrelated input. Bind account identity to the independently checked endpoint and its unique secret. A direct account event may omit the account field. Do not trust a body or header to select the secret, account, key, callback or API host.
+4. **Limit the private hop.** After verification, send only the event ID, allowed type and test Session ID to a fixed private n8n POST path. Use a separate high-entropy header credential over authenticated TLS, strip public auth headers, revalidate the schema and permit only the verifier as caller. Block direct access at the network and receiver. No bearer secrets in URLs. No general forwarder or raw event relay. Bound requests and replies. Return 2xx after private acceptance, 5xx on transient handoff failure. Acknowledgement proves transport only. During gates-off tests replace this hop with a private counting sink with zero SQL bindings. A valid synthetic receipt may acknowledge there, with zero ledger calls.
+5. **Preserve authority.** [The generator](../scripts/generate-ticket-97b3b-payments.js) wakes a Session and ends that branch. [The latest wake function](../database/migrations/20261226_ticket_97b3c_oxxo_terminal_failure.sql) can update `due_at` for an eligible waiting or closed voucher even with both gates OFF. Keep the RPC unreachable throughout A3 and transport-only B. Require an explicit pre-wake enablement check for any future connected worker. Never infer safety from a disabled claim, an empty queue or a 2xx. After separate integration approval, n8n may wake only a matching unleased attempt. The scheduled worker must acquire a lease and fetch authoritative sandbox Stripe evidence before a payment decision. Never accept webhook status, totals, metadata, event time or a redirect as settlement evidence.
+
+Once separately enabled, the minute schedule claims due work independently of notifications. Keep the existing bounded Session, expanded line item, PaymentIntent, charge and paged Events reads, account/mode and reserved product/price/amount/currency/quantity checks, lease, idempotency and atomic session lock. A duplicate or reordered hint cannot grant access, create another Checkout, revoke access or send a message. Reject or ignore unknown Sessions. Verify later that retries cannot exhaust the polling budget. Demonstrate lost, early-acknowledged and dropped events via polling in C, including delayed voucher outcomes. Retain the existing review path for ambiguous evidence.
+
+The current generated Trigger and HTTP nodes share a credential reference. The recommended path removes endpoint-management duties from the future worker. Retain only separately scoped test permissions for the scheduled reads and separately approved Checkout operations. If the pinned credential type cannot accept a sufficiently restricted test key, stop and document the missing scope.
+
+### Connectivity, credentials and restart
+
+- Use a separately approved disposable checkout and isolated runtime with fresh storage, unique n8n encryption key, private administration and no shared secrets, data volumes, Docker socket or production configuration. Preserve A1 and A2 exactly. Deny public access to Node’s other routes. The verifier needs only private reachability to the receiver. No general outbound internet, host services, metadata, LAN, production, messaging or historical stacks. Neither preserved environment gains any route.
+- Prefer existing controlled DNS, TLS termination and outbound filtering. Require a trusted certificate and chain, TLS 1.2+ on 443, an exact path allowlist and no redirects. Deny direct outbound IPv4 and IPv6 by default. Allow the separately authorized worker only verified TLS to `api.stripe.com:443` through enforced host and DNS controls. Reject IP literals, off-host pagination, DNS rebinding to private ranges, redirects and unrestricted proxy bypass. A URL constant or Docker bridge alone cannot enforce egress. Require a negative reachability transcript. If the local Mac lacks an approved isolated HTTPS path or enforcement point, stop for a routing decision.
+- Verify the dedicated sandbox account independently. Use synthetic records and restricted test keys only. Prefer operator-owned endpoint provisioning and readback. Separate endpoint administration from later worker Checkout create/read, Events and Charges read and catalog read permissions. Verify actual minimum scopes and a denied-call case. No live keys, automatic escalation, refund write, shared credentials, Stripe CLI secret, messaging credentials or account-wide secret at ingress. Keep secrets out of exports, static fixtures, logs, process arguments, PRs and evidence.
+- Bind the secret to the sandbox, exact endpoint ID, URL and key version in approved private storage. Preserve the same binding across a cold restart and replacement of the **future** runtime with its approved storage. Start closed until the binding is available. Separately protect n8n’s credential encryption key and private receiver credential. Verify persistence by signed challenges and rejection controls. On a recreated endpoint, close ingress and bind its new secret before reopening. For rotation allow only the explicitly approved brief overlap and prove old-secret rejection afterward. Revoke on leakage. Never repair missing material by bypassing verification.
+
+### Staged operator decisions
+
+| Stage | Separately authorized activity and evidence required to advance |
+|---|---|
+| **A3.0 · Now** | Review the choice, threat boundaries, account owner, ingress and egress controls, evidence policy and stop conditions. Preserve both successful environments. No code, provisioning, credentials, connectivity, publication or registration. |
+| **A3.1 · Offline implementation review** | After a separate decision, review the minimal adapter and generated private wake projection with synthetic bytes and a counting sink. Require empty, missing and unreadable secret, missing/bad header, wrong endpoint, stale/future, altered bytes, malformed object, unknown type, wrong account and live-mode cases to reach zero private calls and zero SQL. Prove rejection of direct private requests. Verify all three positive event fixtures, duplicates and reordering. |
+| **A3.2 · Isolation review** | Only after network approval review the fresh instance, deny tests, route map, credential owners and independently verified sandbox identity. Check both gates OFF before and after. Use no database role in the transport proof. Record only UTC, masked IDs, version digests, event names, result classes, counts and before/after isolation evidence. |
+| **B · Transport HOLD** | Separate provider and activation approvals. Use a transport-only destination with the counting sink. Read back one sandbox endpoint, correct URL, mode, account, API version and exactly three events. Repeat valid and invalid tests before and after cold restart, loss of secret, restoration and rotation. Require actual sandbox delivery and retry evidence for each type. Defer any case needing payment creation to C. Missing async registration or delivery leaves that row HOLD. |
+| **C · Outside scope** | Separate review of real test payments, workflow activation, a fresh ledger and gate decisions. Prove missed-webhook recovery independently. Integrated O4, refunds and release decisions remain open. |
+
+**Stop at A3.0.** A missing signing boundary, successful unsigned delivery, bypass, unexpected egress, changed endpoint, unapproved publication or any write during transport proof blocks advancement. Under a later approved rollback, close the isolated route first, deny private handoff, disable only the new sandbox destination, revoke its bindings and retain sanitized evidence. Preserve polling and both baselines. No cleanup is authorized here.
+
+The review draws on the following references. [Stripe delivery and verification](https://docs.stripe.com/webhooks), [signature handling](https://docs.stripe.com/webhooks/signature), [event types](https://docs.stripe.com/api/events/types), [endpoint configuration](https://docs.stripe.com/api/webhook_endpoints/create), [restricted API keys](https://docs.stripe.com/api/authentication), [n8n Stripe Trigger](https://docs.n8n.io/integrations/builtin/trigger-nodes/n8n-nodes-base.stripetrigger/) and [n8n encryption key](https://docs.n8n.io/hosting/configuration/configuration-examples/encryption-key/).
+
+## Historical connected procedures · superseded by A3.0 · HOLD
+
+**Archive only.** The remaining setup, credentials, publication, provider probes and teardown examples describe the earlier native-Trigger plan. They are outside the current operator handoff. In particular, binding the shared Stripe credential, exposing the n8n callback, publishing a worker with an empty queue or sending a valid fixture into the wake RPC would violate A3.0. Replace those steps in a separately reviewed implementation packet before any use. All integrated work must use fresh resources independent of A1 and A2.
 
 | Boundary | Minimum later requirement |
 |---|---|
@@ -733,9 +765,9 @@ This is a future design review. The A2 instance stays sealed. A separately appro
 | Worker API | Separately scoped test credential for the same account. Checkout Session creation and retrieval including expanded line items, reads of Events and Charges, catalog verification via read-only Product and Price access. Refund authority stays with the owner. Require existing approved sandbox catalog facts and the pinned API version to be accepted before checkout. No additional accounts or production exports. |
 | Ledger and messaging | Only the separately approved worker needs a direct internal DB path and restricted worker RPCs below. Stripe-only inspection needs neither messaging nor Sales roles. Hold Twilio credentials, staff allowlist, model credentials, PostgREST, private V4 and legacy test controls until their own case approvals. No bulk key, database admin or service-role credential in a payment worker. |
 
-For B use only the isolated payment worker in a freshly reviewed instance. Prepare disabled notice schedules and all outbound branches before any later publication. Never publish the A2 projections. Prove genuine transport with both gates off. Checkout, payment simulation, endpoint creation, refunds and delivery each retain their later authorization gates. The following commands are historical integration templates for future operator review only.
+**Superseded.** The transport-only proof in B uses a disconnected sink. The payment worker and ledger bindings require separate C approval. Preserve A2 and skip the creation and binding examples below.
 
-### Later connected candidate only · n8n 2.50.12
+### Archived connected candidate · n8n 2.50.12
 
 **HOLD.** These connected steps are outside A2 and may change the preserved resource set. They require a separate change decision. Resume only after separate review of a fresh editor network named `wa97c_editor_net` with sandbox-only outbound controls. The operator must first confirm the name is unused and provision that bridge with the run label under the approved network policy. Hold here if it is missing or unverified. Keep the DB exclusively on the internal bridge. The editor joins both bridges and publishes only its loopback UI. Require a locally cached operator-approved digest for this exact build. The old Ticket 96B template documents the isolation pattern but pins a different runtime. Start with an empty n8n home and separate internal SQLite store. Use the sandbox-only public HTTPS origin backed by the existing path-restricted reverse proxy. Keep editor access private. Expose only the registered webhook paths, preserve original bytes and signature headers, disable request logging and authenticate Twilio callbacks. Never expose the editor, REST API, test paths or database to the tunnel.
 
@@ -884,9 +916,9 @@ JS
 - [ ] O4 has an assigned independent reviewer. Every provider-dependent row is still unrun.
 - [ ] Provider registration and test delivery have their own written authorization. Until signed, stop here.
 
-## B · Signature and subscription qualification
+## B · Historical native Trigger probes · superseded and blocked
 
-Only after approval, in the disposable editor, publish the worker with an empty payment queue and both gates off. n8n's “production URL” label means the persistent registered webhook path **of this isolated instance**. Never use a customer hostname, test listener, Stripe CLI forwarding secret or a shared endpoint. The node owns its webhook registration. Do not manually create a parallel endpoint. Restrict access to the exact HTTPS route at the sandbox gateway.
+**Do not execute this archived procedure.** The original plan proposed publishing the worker with an empty queue and both gates off. The A3.0 design requires a disconnected sink and independent authorization instead. n8n's “production URL” label means the persistent registered webhook path **of this isolated instance**. Never use a customer hostname, test listener, Stripe CLI forwarding secret or a shared endpoint. The node owns its webhook registration. Do not manually create a parallel endpoint. Restrict access to the exact HTTPS route at the sandbox gateway.
 
 1. First try the literal JSON event array. Check the imported, saved and published JSON, the actual endpoint created by the node and the test account's subscription after restart. In a separate run, unpublish and verify removal of the first endpoint, then test an expression returning the same array. Use exactly:
    `={{ ['checkout.session.completed','checkout.session.async_payment_succeeded','checkout.session.async_payment_failed'] }}`.
@@ -943,7 +975,7 @@ Require HTTP 401 **and zero wake executions** for each invalid input. The freshl
 
 4. Confirm actual Stripe deliveries for completed, asynchronous success and asynchronous failure using the matched Sessions below. Correlate redacted event tags and wake execution times. The trigger acknowledges `onReceived` before PostgreSQL. Only `wake_wa_checkout` advances polling of a recognized waiting Session. A signed synthetic success, browser redirect or event for an unknown Session must grant nothing. No alternate webhook endpoint or policy bypass.
 
-## C · Paid journey and exception matrix
+## C · Paid journey and exception matrix · HOLD
 
 **Stop here without separate written approval for a sandbox payment exercise.** Before publication have the authorized DBA independently attest the isolated database identity, reviewed account, product and sender, the two sandbox-only settings and a time-limited authorization. The reviewed code requires `app.dietavity_commercial_episode_enabled` and `app.wa_test_payments` both equal to `on` on their respective backend connections. No command in this packet turns either gate on. Reconnect and repeat the role query. If either required setting is missing, leave the case blocked. Never enable a global default, reuse a checkout from another account, or fake a leased inbound to circumvent the gate.
 
@@ -1100,7 +1132,7 @@ Run evidence immediately before and after each refund and once more after replay
 
 **Sandbox operator escalation.** The worker has no supported self-service recovery for `review`, missing authoritative timestamps, expired success-event retention or uncertain provider writes. Pause the sender and preserve evidence. Have the sandbox owner check the original provider objects and all outstanding Sessions. Require an independently reviewed correction or an approved recovery procedure. Never rewrite the event cursor, webhook secret, leases, retry counters or session phases manually.
 
-### Fallback if the event list cannot be registered
+### Historical fallback · missing async events remain HOLD
 
 Record the failed import or Stripe registration as a finding. In a separately identified copy retain only `checkout.session.completed`, re-register through the isolated n8n node and verify one enabled event in Workbench. Repeat the signature suite and lost-delivery cases with that exact copy, including a delayed OXXO outcome. Leave both schedules intact. The fallback qualifies authenticated polling alone. It cannot certify asynchronous subscription support. Never substitute an unsigned Webhook, an editor-only listener or a new Express route.
 
@@ -1113,9 +1145,9 @@ Before the first charge and after every replay run, inspect **Normalize Stripe C
 | Gate | Required independently observed result | Initial state |
 |---|---|---|
 | Database preparation | Approved PG17 image, pinned application snapshot, three migrations, atomic commit, isolation, SCRAM, exact independent readback, both gates off | **PASS · operator verified at `658b17e`** |
-| A2: offline n8n | Actual arm64 version, ports and routes, JS registration, synthetic signature matrix and three inactive SQLite round trips | **HOLD · operator evidence pending review** |
-| A3: integrated setup | Separate credential approval, allowlisted sandbox paths, reviewer sign-off | **HOLD** |
-| Transport | Real signatures, restart, both subscription representations, fallback, async outcomes | Unrun |
+| A2: offline n8n | 24/24, runtime healthy, registered live runner, three inactive unpublished workflows, 310 nodes, zero credentials, executions and webhooks, isolated | **PASS · operator verified at `eb21ea8`** |
+| A3.0: Stripe ingress design | Independent review of the verifier, isolated routes, secret lifecycle and read-only evidence | **HOLD · review only** |
+| Transport | Unsigned input accepted with signing material absent in A2. Require enforced rejection, cold restart, actual provider subscriptions and isolated delivery | **HOLD** |
 | Card lifecycle | Decline, verified expiry, recovery and approved full revocation | Unrun |
 | OXXO lifecycle | Issuance, failure, expiry, delayed settlement, completed external refund | Unrun |
 | O4 recovery | Same customer can buy again within a bounded period after terminal voucher failure | **HOLD for integrated O4** |
@@ -1130,7 +1162,7 @@ Stop immediately on any account mismatch, unexpected checkout or send, unauthori
 
 Close remaining open sandbox Sessions through the approved Stripe sandbox controls. A voucher remains a potential payment after Checkout completes. Preserve the isolated worker state securely until delayed outcomes are resolved or responsibility is formally handed off. Archive only run-created test Prices, then their Product. Retain only approved opaque refund references. Leave the Twilio Sandbox from the tester device and remove only that test registration. Revoke the run-specific credentials, remove only this run's TLS path mappings and dispose of the browser profile. Existing shared infrastructure and pre-existing sandbox catalog entries stay with their owners.
 
-**A2 review hold.** Keep the A2 container and volume isolated for the reviewer. No teardown, addition of credentials or network changes are part of A2.
+**A2 PASS · preservation hold.** Keep the A2 container and volume isolated for the reviewer. No teardown, addition of credentials or network changes are part of A2.
 
 **Mac review hold.** Preserve `/private/tmp/wa97c.z592njb1` and every associated Docker resource. Retain the private directory and the run-specific IDs from A1. Failed A1 line-278 disposal follows the separately reviewed procedure above. All other disposal stays on hold. The CLI does not own these containers. Avoid project-wide stop commands, cleanup by name, volume pruning and reset operations. A separately approved disposal must compare the pinned local context, recorded full IDs and matching run labels, local volume ownership, mounts and complete network membership with the original inventory. Stop on any mismatch or unexpected attachment. After evidence handoff, retire only that run's confirmed editor and DB by ID, then its verified detached volumes, empty run-owned bridges and private directory. Keep all pre-existing resources, including Ticket 98KD and historical volumes, outside disposal.
 
