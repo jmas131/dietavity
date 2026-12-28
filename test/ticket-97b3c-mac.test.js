@@ -77,6 +77,37 @@ ${source}
 `, helper], { stdio: 'pipe' });
 }
 
+test('A2 retirement preserves the exact 600-second cutoff with Docker nanoseconds and offsets', () => {
+  offline(String.raw`
+import ast
+
+# Execute only the timestamp guard from the operator block. No Docker setup or retirement commands.
+doc = (root / 'docs/TICKET-97B3C-SANDBOX-RUNBOOK.md').read_text()
+source = doc.split("<<'RETIRE_A2'\n")[1].split('\nRETIRE_A2')[0]
+tree = ast.parse(source)
+tree.body = [node for node in tree.body if isinstance(node, (ast.Import, ast.ImportFrom))
+             or isinstance(node, ast.FunctionDef) and node.name == 'check_lifetime']
+scope = {'require': mac['require']}
+exec(compile(tree, 'RETIRE_A2', 'exec'), scope)
+
+def check_exit(finished, expected, started='2026-12-26T17:09:12.123456789Z'):
+    try:
+        scope['check_lifetime']({'StartedAt': started, 'FinishedAt': finished})
+    except SystemExit as exc:
+        assert str(exc) == 'BLOCKED: ' + expected, exc
+    else:
+        assert expected is None, finished
+
+check_exit('2026-12-26T17:19:12.123456789Z', None)
+check_exit('2026-12-26T17:19:12.123456788Z', 'early exit')
+check_exit('2026-12-26T11:19:12.123456790-06:00', None)
+check_exit('2026-12-26T18:19:12.123456788+01:00', 'early exit')
+check_exit('2026-12-26T17:19:12Z', None, '2026-12-26T17:09:12.000Z')
+check_exit('2026-12-26T17:19:12.1234567890Z', 'unexpected Docker timestamp')
+check_exit('2026-12-26T17:19:12.123456789', 'unexpected Docker timestamp')
+`);
+});
+
 test('97B.3C accounts for the pinned owners, grantees, extensions and sole sandbox role', () => {
   offline(String.raw`
 bootstrap = mac['BOOTSTRAP']

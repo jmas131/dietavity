@@ -547,8 +547,8 @@ With the observer present and exclusive control of Docker Desktop, complete A2.0
 
 ```bash
 python3 -I - <<'RETIRE_A2'
-import os, runpy
-from datetime import datetime
+import os, re, runpy
+from datetime import datetime, timedelta
 from pathlib import Path
 
 cid = '9abf847913be4d3c5cb0f3916eb93374ce0232fd7129e0a4428a9fe311f03990'
@@ -571,6 +571,20 @@ def volume_identity(consumer):
             'unexpected volume attachment')
     return labels, created
 
+def check_lifetime(state):
+    def instant(value):
+        match = re.fullmatch(r'(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})', value)
+        require(match, 'unexpected Docker timestamp')
+        seconds, fraction, offset = match.groups()
+        nanos = (fraction or '').ljust(9, '0')
+        zone = '+00:00' if offset == 'Z' else offset
+        # Python 3.9 accepts microseconds. Retain the remainder for the exact cutoff.
+        return datetime.fromisoformat(seconds + '.' + nanos[:6] + zone), int(nanos[6:])
+
+    start, start_ns = instant(state['StartedAt'])
+    finish, finish_ns = instant(state['FinishedAt'])
+    require((finish - start, finish_ns) >= (timedelta(seconds=600), start_ns), 'early exit')
+
 def check_container():
     fields = 'Id Name Image Config.Labels State RestartCount HostConfig.NetworkMode HostConfig.LogConfig Mounts'
     actual, name, img, labels, state, restarts, network, log, mounts = inspect('container', cid, fields)
@@ -580,9 +594,7 @@ def check_container():
             and not state['Running'] and not state['Restarting'] and not state['OOMKilled']
             and not state['Error'] and restarts == 0 and not state['StartedAt'].startswith('0001-'),
             'expected the expired A2 startup gate')
-    def instant(key):
-        return datetime.fromisoformat(state[key].replace('Z', '+00:00'))
-    require((instant('FinishedAt') - instant('StartedAt')).total_seconds() >= 600, 'early exit')
+    check_lifetime(state)
     entry, gate = inspect('container', cid, 'Config.Entrypoint Config.Cmd')
     require(entry == ['/bin/sh'], 'unexpected entry point')
     require(gate == ['-ec', 'i=0; while [ "$i" -lt 600 ]; do if [ -f /tmp/a2-approved ]; then exec n8n start; fi; sleep 1; i=$((i+1)); done; exit 1'],
