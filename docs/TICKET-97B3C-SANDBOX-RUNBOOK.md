@@ -2,7 +2,7 @@
 
 **Operator review copy · HOLD · PR #32 · original application checkpoint `1c80b11e09f3b448085445f219137f5c26db0389`**
 
-## Operator checkpoint · A1 and A2 PASS · A3.0 independent review
+## Operator checkpoint · A1 and A2 PASS · A3.1 offline review
 
 **Preserve the existing run** `/private/tmp/wa97c.z592njb1`. The operator qualified database preparation on PR #32 at `658b17e` with the approved Supabase PostgreSQL 17 Docker image. All three payment migrations matched the pinned application snapshot. Operator checks passed for SCRAM, logical isolation and the absence of host publications. The atomic restore committed after the ownership, grants, RLS and gate assertions passed. The operator supplied this independent read-only verification row.
 
@@ -12,14 +12,15 @@ wa97c_sandbox|supabase_admin|wa97c|f|off|off|0|0|0|t|t|t|t
 
 The commercial policy evaluated to false, both settings were off, and the snapshot held zero checkout attempts, messages and entitlements. All four contract checks returned true. At `658b17e` the final client command sent literal backslash-n characters after commit. The independent observation closes the database checkpoint. The corrected automated verification has offline regression coverage and awaits independent review. Preserve the original log and run IDs. Skip fresh allocation, restore, migration replay, disposal and retry for this run. Leave its database, volume, container, bridge, credentials and private directory intact.
 
-### Independent review · A2 closed and A3.0 design on HOLD
+### Independent review · A3.0 PASS · A3.1 pending independent review
 
-**A1 and A2 are operator-verified PASS. Stripe ingress is HOLD.** Preserve the original A1 database and the running, disconnected A2 editor, its volume and three unpublished workflows. No repeat qualification, retirement, activation or network change is needed. The operator may review [A2 evidence](#a2--offline-n8n-runtime-qualification) and the [A3.0 design](#a30--stripe-ingress-decision--design-only--hold). Stop before implementation.
+**A1 and A2 are operator-verified PASS. Stripe ingress is HOLD.** Preserve the original A1 database and the running, disconnected A2 editor, its volume and three unpublished workflows. No repeat qualification, retirement, activation or network change is needed. The operator may review [A2 evidence](#a2--offline-n8n-runtime-qualification) and the [A3.0 design](#a30--stripe-ingress-decision--approved-design-record). Stop at the [offline implementation review](#a31--offline-implementation-review).
 
 | Checkpoint | Operator preparation and acceptance criteria | Hold condition |
 |---|---|---|
 | [A2 offline](#a2--offline-n8n-runtime-qualification) | Operator PASS at `eb21ea8`. Keep private storage, network none and zero bindings. | Preserve the successful runtime. |
-| A3.0 design | Compare signing controls, routing, test scopes and failure evidence. | Independent review required. Stripe ingress HOLD. |
+| A3.0 design | Independent review PASS. Node owns signature verification. | A3.1 offline implementation only. |
+| A3.1 | Review synthetic tests and inactive private projection. | Connected transport and both commercial gates remain closed. |
 | B and C | Distinct approvals for transport and integrated sandbox payment exercises. | Both commercial gates off, no publication and no provider activity. |
 
 **Launch remains blocked pending O4.** The operator observed terminal voucher expiry with a complete, unpaid Checkout Session. The draft now checks authenticated evidence for that state. A provider-only observation cannot establish that the application releases the correct reservation or handles late settlement. Require independent review and [O4](#o4--required-repurchase-proof) in the isolated integrated sandbox.
@@ -32,7 +33,7 @@ This is a plan for a named sandbox operator and an independent observer. Prepara
 |---|---|---|
 | A1 · Database | Isolated local project, pinned source, synthetic data | Operator PASS, commercial and test-payment gates off |
 | A2 · Offline qualification | Operator PASS at `eb21ea8` | Health, runner registration and liveness, three inactive imports and isolation verified |
-| A3.0 · Design only | Independent architecture review | No authorization for connected work. Both gates OFF |
+| A3.1 · Offline only | Independent implementation review | No authorization for connected work. Both gates OFF |
 | B · Prove transport | Separate approval for isolated accounts, registration and sandbox traffic | Invalid signatures rejected, valid signatures accepted across restart, actual event set and fallback recorded |
 | C · Prove checkout | Separate authorization for **both** gates in this sandbox only, fresh identity and agreed message budget | Payment, access, delivery and historical isolation evidence for every row below |
 | D · Close | Every stop, failure or completion | Provider endpoints removed, stack disposed, redacted evidence and exceptions submitted |
@@ -528,7 +529,7 @@ db97 -i -f - < "$R/evidence.sql"
 
 The offline result covers the installed editor and inactive projections. Retain the private CLI, module and fixture reports with their original observation times. Endpoint registration, subscribed event set, signing-secret survival and provider delivery still require separate evidence. No workflow execution or payment was needed to close A2.
 
-**Preservation hold.** The procedures below through A2.3 are historical reference only. Skip all of them for this handoff, including retirement and fresh starts. Continue directly to [A3.0 review](#a30--stripe-ingress-decision--design-only--hold).
+**Preservation hold.** The procedures below through A2.3 are historical reference only. Skip all of them for this handoff, including retirement and fresh starts. Continue directly to [A3.1 offline review](#a31--offline-implementation-review).
 
 ### A2.0 · Operator packet and offline plan
 
@@ -703,9 +704,26 @@ The tagged [Stripe Trigger](https://github.com/n8n-io/n8n/blob/n8n%402.50.12/pac
 
 **A2 closed.** Retain the private reports, digests and redacted observations. Preserve both environments, disabled workflows and both gates OFF. Stripe ingress stays on HOLD.
 
-## A3.0 · Stripe ingress decision · design only · HOLD
+## A3.1 · Offline implementation review
 
-**Recommendation for review.** Retain scheduled reconciliation as the recovery path even if ingress stays closed indefinitely. For a later sandbox transport test, prefer a single raw-body verification route in the existing Node/Express architecture, followed by one private authenticated n8n wake receiver. This is a proposed scope change to the reviewed native Trigger path. It needs independent approval before implementation. There is no new listener, tunnel, queue, database or proxy to provision at A3.0. If approved isolated hosting or enforceable egress controls are unavailable, keep ingress closed and report the missing control.
+The A3.0 design passed independent review. This checkpoint authorizes source review and synthetic regression only. Preserve the A1 and A2 runs. Both commercial gates stay OFF. The A2 payment export is a historical qualification input with a native subscription and an ungated SQL wake. Exclude that export from transport qualification. The sole A3.1 target is **Dietavity Private Sandbox Wake (Ticket 97B.3C)**, generated with `node scripts/generate-ticket-97b3c-receiver.js`. It is inactive and ends after validation. It has no worker credentials, schedules, database connection or downstream execution.
+
+### Offline contract
+
+- Only `POST /sandbox/stripe/checkout` sees the 64 KiB raw parser. The exact opt-in is `WA97_STRIPE_INGRESS=sandbox`. Other values return 404. Unsupported media or compression returns 415, overflow returns 413. The ordinary 32 KiB and V4 1 MiB JSON parsers keep their existing paths and limits.
+- One independently verified direct sandbox endpoint must supply `WA97_SANDBOX_SIGNING_SECRET` and `WA97_SANDBOX_ACCOUNT` as a single trusted binding. A missing account field relies on that endpoint's unique signing secret. A test event alone cannot identify the account. Bind the endpoint ID, version, URL and secret together in private storage before any later test. The SDK needs no API key. Missing or invalid configuration returns 503. Bad signatures or clock skew beyond 300 seconds in either direction return 401. Only test Event snapshots at `2026-07-29.dahlia` containing test Checkout Sessions and the three A3.0 types qualify. Malformed signed input returns 400.
+- A single HTTPS POST to `https://n8n-wa97.internal/webhook/wa97-sandbox-wake` carries only `event_id`, `type` and `session_id`. The dedicated `WA97_SANDBOX_HANDOFF_TOKEN` is 32 random bytes encoded as lowercase hex. The receiver's Header Auth credential must require that exact value in `x-wa97-token` before Code runs. Bind it privately and redact that header at every hop. Require verifier-only network access, block test paths and bound the private body at the edge. Require HTTP 200 with the exact JSON acknowledgement `{"accepted":true}` within three seconds. Other replies and transport failures yield 503. Duplicates and reordered deliveries count independently. A receipt grants no entitlement.
+- Run `node --test test/ticket-97b3c-ingress.test.js`. The synthetic sink counts hints in memory. The test executes the generated validation code and inspects the authentication configuration. Actual n8n credential enforcement, TLS identity and network isolation require later independent runtime evidence. Keep A3.2 and B on HOLD.
+
+### Future atomic gate · separate review required before worker connection
+
+The current `public.wake_wa_checkout(text)` can advance a waiting or closed voucher with both switches off. A future migration and synchronized schema snapshot must put both predicates **inside the same UPDATE** as the existing matching, unleased and phase conditions. Require `public.commercial_episode_feature_enabled() IS TRUE` and `current_setting('app.wa_test_payments', true) IS NOT DISTINCT FROM 'on'`. Require `live IS FALSE`, `checkout_id = stripe_id` and a bounded test Checkout Session ID. Missing, null or malformed settings fail closed. Preserve the security-definer search path, restricted grants, RLS, phase predicates and lease ownership. The transport identity must have zero database access. Only the separately approved worker may invoke this function.
+
+Review the migration independently on a fresh disposable database. Demonstrate zero affected rows for every off/missing combination, foreign or live ID, unknown Session, active lease, review or ineligible terminal state. Race a claim against repeated wakes, verify one eligible advancement with both gates enabled, and prove duplicate and reordered hints preserve polling, Checkout, payment and notice invariants. Test rollback and grants. No connection until that review passes. This checkpoint proposes the predicate only.
+
+## A3.0 · Stripe ingress decision · approved design record
+
+**Historical design rationale.** Retain scheduled reconciliation as the recovery path even if ingress stays closed indefinitely. For a later sandbox transport test, prefer a single raw-body verification route in the existing Node/Express architecture, followed by one private authenticated n8n wake receiver. This is a proposed scope change to the reviewed native Trigger path. It needs independent approval before implementation. There is no new listener, tunnel, queue, database or proxy to provision at A3.0. If approved isolated hosting or enforceable egress controls are unavailable, keep ingress closed and report the missing control.
 
 ### What each option must prove
 
@@ -743,13 +761,13 @@ The current generated Trigger and HTTP nodes share a credential reference. The r
 
 | Stage | Separately authorized activity and evidence required to advance |
 |---|---|
-| **A3.0 · Now** | Review the choice, threat boundaries, account owner, ingress and egress controls, evidence policy and stop conditions. Preserve both successful environments. No code, provisioning, credentials, connectivity, publication or registration. |
-| **A3.1 · Offline implementation review** | After a separate decision, review the minimal adapter and generated private wake projection with synthetic bytes and a counting sink. Require empty, missing and unreadable secret, missing/bad header, wrong endpoint, stale/future, altered bytes, malformed object, unknown type, wrong account and live-mode cases to reach zero private calls and zero SQL. Prove rejection of direct private requests. Verify all three positive event fixtures, duplicates and reordering. |
+| **A3.0 · Reviewed** | Review the choice, threat boundaries, account owner, ingress and egress controls, evidence policy and stop conditions. Preserve both successful environments. No code, provisioning, credentials, connectivity, publication or registration. |
+| **A3.1 · Offline implementation review** | Review the minimal adapter and generated private wake projection with synthetic bytes and a counting sink. Require empty, missing and unreadable secret, missing/bad header, wrong endpoint, stale/future, altered bytes, malformed object, unknown type, wrong account and live-mode cases to reach zero private calls and zero SQL. Prove rejection of direct private requests. Verify all three positive event fixtures, duplicates and reordering. |
 | **A3.2 · Isolation review** | Only after network approval review the fresh instance, deny tests, route map, credential owners and independently verified sandbox identity. Check both gates OFF before and after. Use no database role in the transport proof. Record only UTC, masked IDs, version digests, event names, result classes, counts and before/after isolation evidence. |
 | **B · Transport HOLD** | Separate provider and activation approvals. Use a transport-only destination with the counting sink. Read back one sandbox endpoint, correct URL, mode, account, API version and exactly three events. Repeat valid and invalid tests before and after cold restart, loss of secret, restoration and rotation. Require actual sandbox delivery and retry evidence for each type. Defer any case needing payment creation to C. Missing async registration or delivery leaves that row HOLD. |
 | **C · Outside scope** | Separate review of real test payments, workflow activation, a fresh ledger and gate decisions. Prove missed-webhook recovery independently. Integrated O4, refunds and release decisions remain open. |
 
-**Stop at A3.0.** A missing signing boundary, successful unsigned delivery, bypass, unexpected egress, changed endpoint, unapproved publication or any write during transport proof blocks advancement. Under a later approved rollback, close the isolated route first, deny private handoff, disable only the new sandbox destination, revoke its bindings and retain sanitized evidence. Preserve polling and both baselines. No cleanup is authorized here.
+**Stop at A3.1 for independent review.** A missing signing boundary, successful unsigned delivery, bypass, unexpected egress, changed endpoint, unapproved publication or any write during transport proof blocks advancement. Under a later approved rollback, close the isolated route first, deny private handoff, disable only the new sandbox destination, revoke its bindings and retain sanitized evidence. Preserve polling and both baselines. No cleanup is authorized here.
 
 The review draws on the following references. [Stripe delivery and verification](https://docs.stripe.com/webhooks), [signature handling](https://docs.stripe.com/webhooks/signature), [event types](https://docs.stripe.com/api/events/types), [endpoint configuration](https://docs.stripe.com/api/webhook_endpoints/create), [restricted API keys](https://docs.stripe.com/api/authentication), [n8n Stripe Trigger](https://docs.n8n.io/integrations/builtin/trigger-nodes/n8n-nodes-base.stripetrigger/) and [n8n encryption key](https://docs.n8n.io/hosting/configuration/configuration-examples/encryption-key/).
 

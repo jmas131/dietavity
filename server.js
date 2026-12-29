@@ -22,7 +22,12 @@ const { createConversationEngineV4Handler } = require('./lib/conversation-engine
 const { V4_RESOLVE_PATH, createGlobalJsonBodyParser, createV4JsonBodyParser } = require('./lib/conversation-engine-v4/transport');
 const { createMediaEnricher, terminateEoslessAudioDecoders, MediaEnrichmentError, mediaTestAllowlist, mediaEnrichmentRequest, publicImagesEnabled, safeRedirectDestinationDiagnostic, safeRedirectStatusDiagnostic, safeCdnTransportClass, safeAudioAttachmentDiagnostic, safeOggRejectionStage } = require('./lib/media-enrichment');
 
+const { mountStripeSandboxIngress } = require('./lib/stripe-sandbox-ingress');
+
 const app = express();
+
+// Verify the original bytes before either global parser can consume them.
+mountStripeSandboxIngress(app);
 
 // PARSE INCOMING JSON PAYLOADS
 
