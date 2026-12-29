@@ -1,10 +1,10 @@
 # Ticket 97B.3C A3.2 · Mac loopback transport
 
-**HOLD for independent review before execution.** A3.1 passed independent review at `ef3df57c6caa83bf72b110146441d9a43ce31427`. This page is the entire proposed local exercise. Leave the [A1 and A2 baselines](TICKET-97B3C-SANDBOX-RUNBOOK.md) running in place. Skip their helpers, imports, networks, mounts and cleanup. Both commercial gates stay OFF throughout. There is no Stripe account, registration, payment, application database, worker or external listener in this exercise.
+**Conditional PASS at `1d5aebb`. Hold for review of these corrections before execution.** A3.1 passed independent review at `ef3df57c6caa83bf72b110146441d9a43ce31427`. This page is the entire proposed local exercise. Leave the [A1 and A2 baselines](TICKET-97B3C-SANDBOX-RUNBOOK.md) running in place. Skip their helpers, imports, networks, mounts and cleanup. Both commercial gates stay OFF throughout. There is no Stripe account, registration, payment, application database, worker or external listener in this exercise.
 
 Use a clean native Apple Silicon terminal at the reviewed PR root, local Docker Desktop 29.8.0, Node 20+, npm with a complete offline lockfile cache and OpenSSL 3 on PATH. Require the cached [A2 digest](TICKET-97B3C-N8N.cjs) `sha256:c3bbd8f0b599f729a494b6110e82f37ea7c3e3853ead29987942e9d5f5ef8efc` and installed n8n 2.50.12. Missing inputs mean HOLD. Keep tracing off. Retain only the evidence listed below.
 
-One disposable container provides both processes with the same loopback. The clients run inside it too. Only the temporary copy of the private receiver is published to register its local webhook. The n8n CLI needs its own throwaway SQLite metadata to bind a synthetic credential and register the workflow. That state lives entirely in RAM. Zero database calls means zero application or payment database calls. If local n8n metadata writes are also prohibited, stop before the paste.
+One disposable container provides both processes with the same loopback. The clients run inside it too. Only the temporary copy of the private receiver is published to register its local webhook. Approval covers temporary n8n SQLite metadata in this container’s RAM for synthetic credentials and local workflow registration. Application and payment database access stays prohibited.
 
 ### One paste after separate operator release
 
@@ -55,15 +55,17 @@ d inspect "$cid" -f '{{.Image}} {{.HostConfig.NetworkMode}} {{json .NetworkSetti
 test "$(d inspect "$cid" -f '{{.Image}}')" = "$(d image inspect "$img" -f '{{.Id}}')"
 test -z "$(d inspect "$cid" -f '{{range .Mounts}}{{if ne .Type "tmpfs"}}unexpected{{end}}{{end}}')"
 test "$(d inspect "$cid" -f '{{.HostConfig.NetworkMode}} {{len .HostConfig.PortBindings}}')" = 'none 0'
-x() { d exec -i -w /tmp "$cid" "$@"; }
-x node -e 'require("fs").writeFileSync("key.pem",require("fs").readFileSync(0),{mode:0o600})' <key.pem
+x() { d exec -i --user node -w /tmp "$cid" "$@"; }
+chmod 600 key.pem
+# Extract as node in the live tmpfs. Preserve modes and omit macOS metadata.
+COPYFILE_DISABLE=1 tar -cf - node_modules lib n8n cert.pem key.pem | x tar -xpf -
 rm key.pem
-chmod -R a+rX node_modules lib n8n cert.pem
-for f in node_modules lib n8n cert.pem; do d cp "$f" "$cid:/tmp/"; done
 x node <<'BIND'
 const fs = require('node:fs'), assert = require('node:assert/strict')
+assert.equal(process.getuid(),1000,'expected node user')
+assert.equal(fs.statSync('key.pem').mode & 0o777,0o600,'private TLS key mode')
 assert.deepEqual(Object.keys(require('node:os').networkInterfaces()), ['lo'])
-assert.ok(+fs.readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start','utf8') <= 443)
+assert.ok(+fs.readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start','utf8') <= 443,'node cannot bind TCP 443')
 assert.equal(require('/usr/local/lib/node_modules/n8n/package.json').version,'2.50.12')
 assert.deepEqual(fs.readdirSync('/home/node/.n8n'), [])
 assert.equal(process.env.NODE_TLS_REJECT_UNAUTHORIZED,undefined)
@@ -79,11 +81,20 @@ const value = require('node:crypto').randomBytes(32).toString('hex')
 const cred = { ...auth, type:'httpHeaderAuth', data:{name:'x-wa97-token',value} }
 fs.writeFileSync('cred.json',JSON.stringify([cred]),{mode:0o600})
 fs.writeFileSync('flow.json',JSON.stringify([w]))
+for (const args of [
+  ['import:credentials', '--input=/tmp/cred.json'],
+  ['import:workflow', '--input=/tmp/flow.json', '--activeState=false'],
+  ['publish:workflow', '--id=WA97Receiver0001'],
+]) {
+  const result = require('node:child_process').spawnSync('n8n',args,{encoding:'utf8',timeout:90000})
+  if (result.status !== 0) {
+    const fault = (result.stderr + result.stdout).match(/\b(EACCES|ENOENT|EPERM|EROFS|ENOSPC|SQLITE_[A-Z_]+)\b/)
+    console.error('HOLD n8n',args[0],result.status,result.signal,result.error?.code || fault?.[0] || 'unknown')
+    process.exit(1)
+  }
+}
 BIND
-x n8n import:credentials --input=/tmp/cred.json </dev/null
-x n8n import:workflow --input=/tmp/flow.json --activeState=false </dev/null
-x n8n publish:workflow --id=WA97Receiver0001 </dev/null
-d exec -i -w /tmp -e NODE_EXTRA_CA_CERTS=/tmp/cert.pem "$cid" node <<'PROBE'
+d exec -i --user node -w /tmp -e NODE_EXTRA_CA_CERTS=/tmp/cert.pem "$cid" node <<'PROBE'
 const assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
 const { once } = require('node:events')
@@ -99,7 +110,15 @@ const secret = 'whsec_' + randomBytes(32).toString('hex')
 const env = { WA97_STRIPE_INGRESS:'sandbox', WA97_SANDBOX_ACCOUNT:'acct_synthetic',
   WA97_SANDBOX_SIGNING_SECRET:secret, WA97_SANDBOX_HANDOFF_TOKEN:token }
 const origin = 'https://' + host
-const receiver = spawn('n8n',['start'],{stdio:'ignore'})
+const receiver = spawn('n8n',['start'],{stdio:['ignore','pipe','pipe']})
+receiver.once('error', e=>{ console.error('HOLD n8n spawn',e.code); process.exit(1) })
+let fault='none', readiness='waiting for Express'
+for (const stream of [receiver.stdout,receiver.stderr]) {
+  stream.on('data',chunk=>{
+    const code=chunk.toString().match(/\b(EACCES|EADDRINUSE|ENOENT|EPERM|EROFS|ENOSPC|SQLITE_[A-Z_]+|ERR_OSSL_[A-Z_]+)\b/)
+    if (code) fault=code[0]
+  })
+}
 const stopped = once(receiver,'exit')
 const app = require('express')()
 mountStripeSandboxIngress(app, env)
@@ -108,9 +127,14 @@ const json = {'content-type':'application/json'}
 async function probe() {
   await once(server,'listening')
   for (let i=0; i<90; i++) {
-    const r = await fetch(origin+'/healthz/readiness',{signal:AbortSignal.timeout(2000)}).catch(()=>null)
-    if (r?.status === 200) break
-    assert.ok(i<89 && receiver.exitCode === null, 'readiness')
+    const r = await fetch(origin+'/healthz/readiness',{signal:AbortSignal.timeout(2000)}).catch(e=>e.cause?.code || e.name)
+    readiness=typeof r==='string' ? r : r.status
+    if (readiness === 200) break
+    if (i===89 || receiver.exitCode !== null || receiver.signalCode) {
+      console.error('HOLD n8n readiness',readiness,'attempt',i+1,
+        'exit',receiver.exitCode,'signal',receiver.signalCode,'fault',fault)
+      process.exit(1)
+    }
     await wait(1000)
   }
   console.log('trusted readiness 200')
@@ -178,12 +202,14 @@ async function probe() {
   assert.equal(hops,5)
   console.log('Transport checks complete',hops,'handoff attempts')
 }
-probe().then(()=>process.exit(0),e=>{ console.error('HOLD',e.code||e.name); process.exit(1) })
+probe().then(()=>process.exit(0),e=>{ console.error('HOLD probe',e.code||e.name,'readiness',readiness,'fault',fault); process.exit(1) })
 PROBE
 MAC
 ```
 
 ### Read the transcript
+
+On startup failure retain the failing CLI stage or readiness result, exit status or signal and any recognized error code. For example, `EADDRINUSE` identifies a bind conflict and `EROFS` identifies a write to a read-only path. Keep raw logs, credentials and request data out of the evidence.
 
 Require a trusted TLS readiness response, rejection of both untrusted chain and wrong DNS identity, and direct **200, denial, denial, 200**. Each denial must be HTTP 401 or 403. A different 64-hex token passes the Code node's shape check. Its rejection with the same valid body between two exact acknowledgements tests installed Header Auth. A generic Code error, redirect or webhook 404 fails this check.
 
