@@ -1,12 +1,20 @@
 # Ticket 97B.3C A3.2 · Mac loopback transport
 
-**Conditional PASS at `1d5aebb`. Hold for review of these corrections before execution.** A3.1 passed independent review at `ef3df57c6caa83bf72b110146441d9a43ce31427`. This page is the entire proposed local exercise. Leave the [A1 and A2 baselines](TICKET-97B3C-SANDBOX-RUNBOOK.md) running in place. Skip their helpers, imports, networks, mounts and cleanup. Both commercial gates stay OFF throughout. There is no Stripe account, registration, payment, application database, worker or external listener in this exercise.
+**PASS · operator verified on draft PR #32 at `8eba58a`.** The installed Node ingress and isolated n8n receiver passed TLS verification, Header Auth, signature controls, all three event types and the receiver-down retry check. The operator temporarily selected OpenSSL 3.6.3 through the qualification shell’s `PATH` for certificate generation. The selection lasted only for that shell. For reproducibility, the temporary selection pattern is `export PATH="$OPENSSL3_BIN:$PATH"` with `OPENSSL3_BIN` pointing to the existing 3.6.3 binary directory. Verify `openssl version` in that shell and close it afterward. Preserve the original A1 and A2 baselines and both commercial gates OFF.
+
+The operator reported the following evidence.
+
+```text
+Transport checks complete 5 handoff attempts.
+```
+
+The reviewed procedure below is retained for provenance. It exercised the disconnected receiver. The guarded payment worker and the provider endpoint require separate qualification.
 
 Use a clean native Apple Silicon terminal at the reviewed PR root, local Docker Desktop 29.8.0, Node 20+, npm with a complete offline lockfile cache and OpenSSL 3 on PATH. Require the cached [A2 digest](TICKET-97B3C-N8N.cjs) `sha256:c3bbd8f0b599f729a494b6110e82f37ea7c3e3853ead29987942e9d5f5ef8efc` and installed n8n 2.50.12. Missing inputs mean HOLD. Keep tracing off. Retain only the evidence listed below.
 
 One disposable container provides both processes with the same loopback. The clients run inside it too. Only the temporary copy of the private receiver is published to register its local webhook. Approval covers temporary n8n SQLite metadata in this container’s RAM for synthetic credentials and local workflow registration. Application and payment database access stays prohibited.
 
-### One paste after separate operator release
+### Historical operator block · completed
 
 The block uses Bash on macOS. The [n8n CLI](https://docs.n8n.io/hosting/cli-commands/) imports only the synthetic credential and the private projection. It copies the reviewed ingress module, the generated receiver and offline dependencies. It supplies no dotfiles, real keys or database settings. The local Express harness mounts the actual route with its default HTTPS handoff. Starting the whole website would load unrelated application clients.
 

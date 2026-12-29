@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { receiverNodes } = require('./generate-ticket-97b3c-receiver');
 const base = path.join(__dirname, '../n8n');
 const sales = 'Dietavity Sales Engine (Ticket 10)';
 const worker = 'Dietavity WhatsApp Payments (Ticket 97B.3B)';
@@ -136,13 +137,13 @@ function build(w) {
       options: { timeout: 20000 }, ...params,
     }, x, y, { credentials: stripe, retryOnFail: false });
   }
-  const trigger = get('Webhook Stripe Checkout');
-  add('Stripe Sandbox Wake', 'stripeTrigger', trigger.typeVersion, {
-    ...trigger.parameters, events: ['checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.async_payment_failed'],
-  }, 0, -300, { credentials: stripe, webhookId: '60752b3a-09ab-4793-9184-8aa9233bec65' });
-  sql('Wake Matching Session', 'SELECT public.wake_wa_checkout($1::text);',
-    "={{ [ $json.data?.object?.id || null ] }}", 240, -300);
-  connect('Stripe Sandbox Wake', 'Wake Matching Session');
+  const [receive, validate] = receiverNodes(true);
+  nodes.push(receive, validate);
+  connect(receive.name, validate.name);
+  // The webhook replies with the final row only after the guarded RPC succeeds.
+  sql('Wake Matching Session', 'SELECT true AS accepted FROM public.wake_wa_checkout($1::text);',
+    "={{ [ $json.session_id ] }}", 480, -300);
+  connect(validate.name, 'Wake Matching Session');
 
   add('Reconcile Payments', 'scheduleTrigger', 1.2, { rule: { interval: [{ field: 'minutes', minutesInterval: 1 }] } }, 0, 0);
   sql('Claim Attempt', 'SELECT * FROM public.claim_wa_checkout();', null, 240, 0);

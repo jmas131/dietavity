@@ -39,12 +39,29 @@ test('inactive generated checkout uses a fixed offer, server price and retry-sta
   assert.match(access.parameters.options.queryReplacement,/\.json\.id, \$execution.id/);
 });
 
-test('dedicated event names survive JSON and only wake polling, including async failures', () => {
-  const trigger = node('Stripe Sandbox Wake');
-  assert.deepEqual(JSON.parse(JSON.stringify(trigger.parameters.events)), methods);
-  assert.deepEqual(outputs(trigger.name), [['Wake Matching Session']]);
+test('only authenticated and validated hints can wake polling, including async failures', () => {
+  const [hook, code, sql] = worker.nodes;
+  assert.equal(worker.nodes.some(n => n.type.endsWith('.stripeTrigger')),false);
+  assert.equal(hook.type,'n8n-nodes-base.webhook');
+  assert.equal(hook.parameters.authentication,'headerAuth');
+  assert.equal(hook.parameters.responseMode,'lastNode');
+  assert.deepEqual(outputs(hook.name), [[code.name]]);
+  assert.deepEqual(outputs(code.name), [['Wake Matching Session']]);
   assert.equal(worker.connections['Wake Matching Session'],undefined);
-  assert.match(node('Wake Matching Session').parameters.query,/wake_wa_checkout/);
+  assert.equal(sql.type,'n8n-nodes-base.postgres');
+  assert.equal(sql.parameters.query,'SELECT true AS accepted FROM public.wake_wa_checkout($1::text);');
+  assert.equal(sql.parameters.options.queryReplacement,'={{ [ $json.session_id ] }}');
+  const run = new Function('$input', code.parameters.jsCode);
+  const invoke = body => run({first:()=>({json:{headers:{'content-type':'application/json',
+    'x-wa97-token':'a'.repeat(64)},body}})});
+  const hint = { event_id: 'evt_123', session_id: 'cs_test_123' };
+  for (const type of methods) {
+    assert.deepEqual(invoke({ ...hint, type }),[{ json: { session_id: hint.session_id } }]);
+  }
+  for (const patch of [{type:'*'}, {session_id:'cs_live_X'}, {session_id:'cs_test_x,1'},
+    {event_id:'unknown'}, {payment_status:'paid'}, {data:{object:{id:hint.session_id}}}]) {
+    assert.throws(() => invoke({ ...hint, type: methods[0], ...patch }), /Invalid private hint/);
+  }
   assert.deepEqual(outputs('Reconcile Payments'), [['Claim Attempt']]);
   assert.deepEqual(outputs('Claim Attempt'), [['Needs Session']]);
   assert.deepEqual(outputs('Needs Session'), [['Create Checkout'],['Read Checkout']]);
@@ -123,7 +140,11 @@ test('snapshot includes identical backend-only migration', () => {
   const correction = fs.readFileSync('database/migrations/20261226_ticket_97b3c_oxxo_terminal_failure.sql','utf8');
   assert.doesNotMatch(correction,/public\.(purchases|programs|subscriptions|sales_funnel_events)\b/);
   const schema = fs.readFileSync('database/schema.sql','utf8');
+  const wake = fs.readFileSync('database/migrations/20261227_ticket_97b3c_atomic_wake.sql','utf8');
   assert.ok(schema.includes(correction));
+  assert.equal(schema.split(wake).length,2);
+  assert.ok(schema.lastIndexOf(wake) > schema.lastIndexOf(correction));
+  assert.doesNotMatch(wake, /(?:GRANT|REVOKE|ALTER ROLE|SET app\.)/i);
   assert.ok(schema.includes(sql) && schema.includes(review));
   assert.doesNotMatch(review,/public\.(purchases|programs|subscriptions|sales_funnel_events)\b/);
   assert.doesNotMatch(sql,/public\.(purchases|programs|subscriptions|sales_funnel_events)\b/);

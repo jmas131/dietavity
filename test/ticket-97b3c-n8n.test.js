@@ -7,12 +7,17 @@ const path = require('node:path');
 const test = require('node:test');
 const a2 = require('../docs/TICKET-97B3C-N8N.cjs');
 const nodes = path.join(__dirname, '..', 'n8n');
+// The operator-qualified A2 input predates the private receiver. Exercise the
+// immutable Git blobs, and keep the packet's checkout-drift rejection intact.
+const { execFileSync } = require('node:child_process');
+const pin = fs.readFileSync(require.resolve('../docs/TICKET-97B3C-N8N.cjs'),'utf8').match(/const SOURCE = '([a-f0-9]{40})'/)[1];
 const sources = fs.readdirSync(nodes).filter(n => /Ticket 10\)|Checkout Sandbox\.json|97B\.3B.*json/.test(n))
-  .sort().map(file => JSON.parse(fs.readFileSync(path.join(nodes,file))));
+  .sort().map(file => JSON.parse(execFileSync('git',['show',pin+':n8n/'+file],{cwd:nodes,maxBuffer:16*1024*1024})));
 const digest = 'sha256:' + 'b'.repeat(64);
 
 test('A2 pins the reviewed workflows and emits credential-free, inactive disabled projections', () => {
-  const flows = a2.offline();
+  assert.throws(() => a2.offline(), /snapshot drift: .*97B\.3B/);
+  const flows = a2.drafts(sources);
   assert.deepEqual(flows.map(f => f.nodes.length), [263,27,20]);
   const ids = new Set(sources.flatMap(w => w.nodes.flatMap(n => [n.id,n.webhookId])));
   for (const [i, f] of flows.entries()) {
@@ -27,6 +32,17 @@ test('A2 pins the reviewed workflows and emits credential-free, inactive disable
     else assert.deepEqual(f.nodes.map(n => n.parameters), sources[i].nodes.map(n => n.parameters));
   }
   assert.deepEqual(flows[2].nodes.find(n => n.type.endsWith('.stripeTrigger')).parameters.events, a2.SESSIONS);
+});
+
+test('the two qualified schedules retain their complete A2 polling and notice graphs', () => {
+  const original = sources[2];
+  const current = JSON.parse(fs.readFileSync(path.join(nodes,original.name+'.json')));
+  const unchanged = original.nodes.filter(n => !n.type.endsWith('.stripeTrigger') && !n.parameters.query?.includes('wake_wa_checkout'));
+  assert.deepEqual(current.nodes.slice(3), unchanged);
+  for (const node of unchanged) {
+    assert.deepEqual(current.connections[node.name], original.connections[node.name], node.name);
+  }
+  assert.deepEqual(current.settings, original.settings);
 });
 
 test('A2 fails closed on active input, topology, JS syntax, offer drift, retries and async loss', () => {

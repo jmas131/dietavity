@@ -7,10 +7,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { project, voucherFailure } = require('../scripts/generate-ticket-97b3b-payments');
 
+const worker = require('../n8n/Dietavity WhatsApp Payments (Ticket 97B.3B).json');
+const [, validator, rpc] = worker.nodes;
+const validate = new Function('$input', validator.parameters.jsCode);
+const privateHeaders = { 'content-type': 'application/json', 'x-wa97-token': 'a'.repeat(64) };
+
 const url = process.env.WA_DISPOSABLE_DB_URL;
 const migration = name => fs.readFileSync(path.join(__dirname, '../database/migrations', name), 'utf8');
-function run(sql, expectedError) {
-  const input = "SET app.wa_test_payments='on';\n" + sql;
+function run(sql, expectedError, testPayments = true) {
+  const input = testPayments ? "SET app.wa_test_payments='on';\n" + sql : sql;
   const r = spawnSync(process.env.PSQL_BIN || 'psql', [url, '-XqAt', '-v', 'ON_ERROR_STOP=1'], { input, encoding: 'utf8' });
   if (expectedError) {
     assert.notEqual(r.status, 0);
@@ -30,6 +35,11 @@ test('disposable WA90 ledger, entitlement, notice and owner refund transactions'
   run(migration('20261224_ticket_97b3b_payments.sql'));
   run(migration('20261225_ticket_97b3b_review.sql'));
   run(migration('20261226_ticket_97b3c_oxxo_terminal_failure.sql'));
+  run(migration('20261227_ticket_97b3c_atomic_wake.sql'));
+  assert.equal(run(`SELECT has_function_privilege('service_role','public.wake_wa_checkout(text)','execute')
+    AND NOT has_function_privilege('anon','public.wake_wa_checkout(text)','execute')
+    AND NOT has_function_privilege('authenticated','public.wake_wa_checkout(text)','execute')
+    AND NOT has_table_privilege('service_role','public.wa_checkout_attempts','update')`),'t');
   assert.equal(run("SELECT has_function_privilege('service_role','public.owner_wa_refund(uuid,uuid)','execute')"), 'f');
   assert.equal(run("SELECT has_table_privilege('anon','public.wa_checkout_attempts','select')"), 'f');
   const cta = '¿Quieres que te envíe el enlace de pago?';
@@ -135,7 +145,56 @@ test('disposable WA90 ledger, entitlement, notice and owner refund transactions'
     session.status = 'complete';
     assert.equal(record(waiting,project(session,null,waiting)),'pending');
     assert.equal(run(`SELECT count(*) FROM commercial_entitlements WHERE session_id='${identity}'`),'0');
-    run(`SELECT public.wake_wa_checkout('${session.id}')`);
+    // Test both eligible phases through the same backend RPC as the private worker.
+    // Each probe uses a fresh connection. Missing settings stay genuinely absent.
+    const deliveries = [
+      { event_id: 'evt_success', type: 'checkout.session.async_payment_succeeded' },
+      { event_id: 'evt_completed', type: 'checkout.session.completed' },
+      { event_id: 'evt_completed', type: 'checkout.session.completed' },
+      { event_id: 'evt_failure', type: 'checkout.session.async_payment_failed' },
+    ].map(event => {
+      const body = { ...event, session_id: session.id };
+      const [item] = validate({ first: () => ({ json: { headers: privateHeaders, body } }) });
+      assert.deepEqual(item.json, { session_id: session.id });
+      return rpc.parameters.query.replace('$1', `'${item.json.session_id}'`);
+    });
+    const [wake, ...reordered] = deliveries;
+    const replayBatch = reordered.join('\n');
+
+    const snapshot = () => run(`SELECT json_build_array(
+      (SELECT json_agg(json_build_array(id,ctid) ORDER BY id) FROM wa_checkout_attempts),
+      (SELECT count(*) FROM commercial_entitlements), (SELECT count(*) FROM messages))`);
+    const evidence = () => run(`SELECT to_jsonb(a)-'due_at' FROM wa_checkout_attempts a WHERE id='${attempt}'`);
+    function checkWake() {
+      const original = evidence();
+      const before = snapshot();
+      for (const commercial of [null,'off','invalid','on']) {
+        for (const payments of [null,'off','invalid','on']) {
+          if (commercial === 'on' && payments === 'on') continue;
+          const gates = (commercial ? `SET LOCAL app.dietavity_commercial_episode_enabled='${commercial}';` : '')
+            + (payments ? `SET LOCAL app.wa_test_payments='${payments}';` : '');
+          assert.equal(run(`BEGIN; ${gates} SET LOCAL ROLE service_role; ${wake} COMMIT;`, null, false), 't');
+        }
+      }
+      const enabled = `BEGIN; SET LOCAL app.dietavity_commercial_episode_enabled='on';
+        SET LOCAL app.wa_test_payments='on'; SET LOCAL ROLE service_role;`;
+      for (const id of ['cs_test_Unknown', 'cs_live_1', 'cs_test_']) {
+        run(enabled + wake.replace(session.id, id) + 'COMMIT;');
+      }
+      run(enabled + wake + 'ROLLBACK;');
+      assert.equal(snapshot(), before, 'disabled or unknown hints must not rewrite even one tuple');
+      assert.equal(run(enabled + wake + 'COMMIT;'), 't');
+      assert.equal(run(`SELECT due_at<=now() AND lease IS NULL FROM wa_checkout_attempts WHERE id='${attempt}'`),'t');
+      assert.equal(evidence(), original, 'wake only controls the next read');
+      const due = snapshot();
+      assert.notEqual(due, before);
+      run(enabled + replayBatch + 'COMMIT;');
+      assert.equal(snapshot(), due, 'duplicates must not rewrite a due attempt');
+      assert.equal(run(`SELECT count(*) FROM wa_checkout_attempts WHERE session_id='${identity}'`),'1');
+      assert.equal(run(`SELECT count(*) FROM commercial_entitlements WHERE session_id='${identity}'`),'0');
+      assert.equal(run('SELECT count(*) FROM public.claim_wa_notice()'),'0');
+    }
+    checkWake();
     if (method === 'oxxo') {
       run(`UPDATE wa_checkout_attempts SET created_at=now()-interval '9 days',tries=500 WHERE id='${attempt}'`);
       const voucher=claim();
@@ -202,8 +261,8 @@ test('disposable WA90 ledger, entitlement, notice and owner refund transactions'
       assert.equal(run('SELECT count(*) FROM claim_wa_checkout()'),'0');
       assert.equal(run('SELECT count(*) FROM claim_wa_notice()'),'0');
       assert.equal(run(`SELECT count(*) FROM commercial_entitlements WHERE session_id='${identity}'`),'0');
-      const replay = () => run(`SELECT public.wake_wa_checkout('${session.id}')`);
-      replay();
+      const replay = () => run(flags + replayBatch);
+      checkWake();
       assert.equal(run(flags+followup('Quiero pagar los 90 días',39)), 'f');
       assert.equal(record(claim(),expired),'already_expired');
       assert.equal(run(flags+followup('ok',40)),'f');
@@ -219,6 +278,9 @@ test('disposable WA90 ledger, entitlement, notice and owner refund transactions'
       assert.equal(record(late,{...expired,payment_status:'paid',intent_status:'succeeded',received:49900}),'conflict');
       assert.equal(record(late,expired),'stale');
       assert.equal(run(`SELECT phase FROM wa_checkout_attempts WHERE id='${next.attempt}'`),'review');
+      const conflict = snapshot();
+      replay();
+      assert.equal(snapshot(), conflict, 'conflicting late evidence must remain in review');
       assert.equal(run(flags+followup('Quiero pagar los 90 días',42)),'f');
       assert.equal(run(`SELECT count(*) FROM commercial_entitlements WHERE session_id='${identity}'`),'0');
       assert.equal(run('SELECT count(*) FROM claim_wa_notice()'),'0');
@@ -250,10 +312,13 @@ test('disposable WA90 ledger, entitlement, notice and owner refund transactions'
     record(check, paid, /injected payment failure/);
     assert.equal(run(`SELECT count(*) FROM commercial_entitlements WHERE session_id='${identity}'`), '0');
     run('DROP TRIGGER reject_activation ON wa_checkout_attempts; DROP FUNCTION public.reject_activation()');
+    const leased = snapshot();
+    run(flags + replayBatch);
+    assert.equal(snapshot(), leased, 'an active lease cannot be preempted');
     assert.equal(record(check,paid),'activated');
     if (method==='oxxo') {
       // O2: asynchronous success arrived one second after the PI succeeded.
-      run(`SELECT public.wake_wa_checkout('${session.id}'); SELECT public.wake_wa_checkout('${session.id}')`);
+      run(flags + replayBatch);
       assert.equal(run('SELECT count(*) FROM public.claim_wa_checkout()'),'0');
     }
     assert.equal(record(check,paid),'stale');
@@ -266,6 +331,9 @@ test('disposable WA90 ledger, entitlement, notice and owner refund transactions'
     run(`INSERT INTO commercial_entitlements(session_id,kind,starts_at,ends_at,source_reference)
       VALUES('${identity}','paid_90_day',now()-interval '10 days',now()-interval '1 day','earlier:${attempt}')`);
     const confirmation=run('SELECT outbound FROM public.claim_wa_notice()');
+    const settled = snapshot();
+    run(flags + replayBatch);
+    assert.equal(snapshot(), settled, 'late hints cannot reopen a paid attempt or duplicate a confirmation');
     if (method==='card') {
       assert.ok(confirmation);
       run(`SELECT public.finish_wa_notice('${confirmation}','SM'||repeat('e',32))`);

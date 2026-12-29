@@ -136,23 +136,34 @@ assert 'pg_available_extensions' in bootstrap and 'pg_database_owner' in bootstr
 `);
 });
 
-test('97B.3C preserves every source byte except the six reviewed wrapper statements in the stream', () => {
+test('97B.3C preserves every source byte except reviewed wrapper statements in the stream', () => {
   offline(String.raw`
-stream = mac['restore_stream'](root)
+# Exercise the exact A1 schema from its immutable source. The pinned
+# restore helper must refuse the newer application snapshot.
+try:
+    mac['restore_stream'](root)
+except SystemExit as exc:
+    assert 'unexpected transaction control in pinned stream' in str(exc), exc
+else:
+    raise AssertionError('A1 accepted a new transaction boundary')
+schema = subprocess.check_output(['git','show',mac['PIN']+':database/schema.sql'], cwd=root)
 expected = schema
 for name in mac['MIGRATIONS']:
     migration = (root / 'database/migrations' / name).read_bytes()
     assert schema.count(migration) == 1
     expected = expected.replace(migration, b'      \n' + migration[7:-8] + b'       \n')
-assert stream == expected and stream.splitlines()[277] == b'ALTER TYPE realtime.action OWNER TO supabase_realtime_admin;'
-assert stream.count(b'\n') == schema.count(b'\n')
-assert stream.count(b'\\restrict ') == stream.count(b'\\unrestrict ') == 1
-assert (root / 'database/schema.sql').read_bytes() == schema
+assert (root / 'database/schema.sql').read_bytes().startswith(schema.split(b'\\unrestrict ')[0].rstrip())
 with tempfile.TemporaryDirectory() as temp:
     scratch = Path(temp)
     (scratch / 'database/migrations').mkdir(parents=True)
     for name in mac['MIGRATIONS']:
         (scratch / 'database/migrations' / name).write_bytes((root / 'database/migrations' / name).read_bytes())
+    (scratch / 'database/schema.sql').write_bytes(schema)
+    stream = mac['restore_stream'](scratch)
+    assert stream == expected and stream.splitlines()[277] == b'ALTER TYPE realtime.action OWNER TO supabase_realtime_admin;'
+    assert stream.count(b'\n') == schema.count(b'\n')
+    assert stream.count(b'\\restrict ') == stream.count(b'\\unrestrict ') == 1
+    assert (scratch / 'database/schema.sql').read_bytes() == schema
     for bad in [schema + b'\nCOMMIT;\n', schema + migration, schema.replace(migration, b'')]:
         (scratch / 'database/schema.sql').write_bytes(bad)
         try:

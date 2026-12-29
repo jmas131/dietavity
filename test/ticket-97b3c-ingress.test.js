@@ -12,7 +12,7 @@ const express = require('express');
 const { webhooks } = require('stripe');
 const { mountStripeSandboxIngress, ROUTE, handoff, PRIVATE_PATH, EVENTS, API_VERSION } = require('../lib/stripe-sandbox-ingress');
 const { createGlobalJsonBodyParser, createV4JsonBodyParser, V4_RESOLVE_PATH } = require('../lib/conversation-engine-v4/transport');
-const { buildReceiver } = require('../scripts/generate-ticket-97b3c-receiver');
+const { buildReceiver, receiverNodes } = require('../scripts/generate-ticket-97b3c-receiver');
 const receiver = require('../n8n/Dietavity Private Sandbox Wake (Ticket 97B.3C).json');
 const worker = require('../n8n/Dietavity WhatsApp Payments (Ticket 97B.3B).json');
 
@@ -121,8 +121,9 @@ test('signed events enforce direct sandbox snapshot, version, account and exact 
 
 test('three allowed types, duplicates and reordering reach only the counting sink with exactly three fields', async t => {
   const { calls, post } = await harness(t);
-  assert.deepEqual(EVENTS, worker.nodes[0].parameters.events);
-  assert.equal(API_VERSION, worker.nodes[0].parameters.apiVersion);
+  assert.deepEqual(EVENTS, ['checkout.session.completed','checkout.session.async_payment_succeeded',
+    'checkout.session.async_payment_failed']);
+  assert.equal(API_VERSION, '2026-07-29.dahlia');
   const ordered = [EVENTS[2], EVENTS[0], EVENTS[0], EVENTS[1]];
   for (const type of ordered) {
     const event = fixture(type);
@@ -142,10 +143,10 @@ test('private failure is retryable and never acknowledged or retried inline', as
 });
 
 test('inactive private receiver authenticates before Code, rechecks the exact projection and terminates without SQL', () => {
-  assert.deepEqual(receiver, buildReceiver(worker));
-  const drift = structuredClone(worker);
-  drift.nodes[0].parameters.events.push('*');
-  assert.throws(() => buildReceiver(drift));
+  assert.deepEqual(receiver, buildReceiver());
+  assert.deepEqual(worker.nodes[0].parameters, receiver.nodes[0].parameters);
+  assert.deepEqual(worker.nodes[0].credentials, receiver.nodes[0].credentials);
+  assert.deepEqual(worker.nodes.slice(0,2), receiverNodes(true));
   assert.equal(receiver.active, false);
   assert.deepEqual(receiver.nodes.map(node => node.type), ['n8n-nodes-base.webhook', 'n8n-nodes-base.code']);
   const [hook, code] = receiver.nodes;
