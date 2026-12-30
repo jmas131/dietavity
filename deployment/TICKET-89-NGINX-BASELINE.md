@@ -31,7 +31,7 @@ This baseline intentionally makes no Ticket 89 static-IP/IPAM change.
 ## 2026-12-30 — Production Nginx outage and startup order
 
 Nginx started before Docker restored the production bridge address
-`172.18.0.1`. Nginx could not bind its private listener at `172.18.0.1:12751`,
+`172.18.0.1`. Nginx could not bind the listener at `172.18.0.1:12750`,
 which took both public websites offline.
 
 Production now uses the [systemd drop-in](systemd/nginx.service.d/99-dietavity-docker-order.conf)
