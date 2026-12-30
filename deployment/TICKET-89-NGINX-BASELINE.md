@@ -27,3 +27,23 @@ authorized bridge address, and the PM2-hosted Node process listening on
 request header through its existing credential.
 
 This baseline intentionally makes no Ticket 89 static-IP/IPAM change.
+
+## 2026-12-30 — Production Nginx outage and startup order
+
+Nginx started before Docker restored the production bridge address
+`172.18.0.1`. Nginx could not bind its private listener at `172.18.0.1:12751`,
+which took both public websites offline.
+
+Production now uses the [systemd drop-in](systemd/nginx.service.d/99-dietavity-docker-order.conf)
+at `/etc/systemd/system/nginx.service.d/99-dietavity-docker-order.conf`.
+Preserve this file when rebuilding the host. `Wants=docker.service` requests
+Docker startup with Nginx. `After=docker.service` orders Nginx after Docker
+when both services start together.
+
+Operators verified both dependencies in the effective Nginx unit, confirmed
+that Docker and Nginx were active, and ran `nginx -t` successfully. Both
+public websites recovered.
+
+**Reboot qualification remains pending.** At the next authorized reboot,
+verify that Docker restores the bridge address in time for Nginx to bind
+and that both websites return without manual intervention.
