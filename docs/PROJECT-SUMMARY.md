@@ -1,6 +1,6 @@
 # Dietavity — Project Summary
 
-**Updated:** 2026-12-23
+**Updated:** 2026-12-30
 **Purpose:** Primary technical and product handoff for future ChatGPT/Codex work. This summary distinguishes verified production state from repository-only work and proposals.
 
 ## Current product
@@ -57,6 +57,21 @@ Twilio WhatsApp inbound
 - A logical turn batches adjacent fragments only after the 10-second sliding quiet window. Do not add generic n8n retries: recovery must remain bounded and same-owner.
 - Proactive eligibility is separately guarded against newer inbound activity, unresolved processing/reconciliation, the 24-hour WhatsApp window, opt-out suppression, and its own durable reservation. Accepted proactive copy belongs in canonical history so a reply has context.
 - Source control, workflow import, workflow activation, migration, and production rollout are separate facts. Import-ready n8n JSON remains inactive by default; generated artifacts and their generators/tests must stay synchronized. Never treat a merged PR or passing test as deployment evidence.
+
+### 2026-12-30 — Production Nginx outage
+
+Nginx started before Docker restored the bridge address `172.18.0.1`, so the
+private listener could not bind and both public websites went offline.
+The production systemd drop-in
+`/etc/systemd/system/nginx.service.d/99-dietavity-docker-order.conf` adds
+`Wants=docker.service` and `After=docker.service`. The
+[Nginx deployment baseline](../deployment/TICKET-89-NGINX-BASELINE.md)
+links to the preserved override.
+
+**Production recovery verified.** Operators confirmed both effective
+dependencies, checked that Docker and Nginx were active, ran `nginx -t`
+successfully, and verified that both public websites recovered.
+**Reboot qualification remains pending.**
 
 ### Tickets 99A/99B — V4 request payload alignment, production verified
 
