@@ -10,7 +10,7 @@
 | [Evidence](#deterministic-evidence-contract) | One grant and one confirmation per paid order, no grant for the old voucher, no legacy effects |
 | [Shutdown](#stop-handoff-and-disposal) | Stop triggers, close both settings, reconcile and dispose only authorized run resources |
 
-[C1 isolation record and staff handoff](TICKET-97B3B-STAGE-C1.md) is BLOCKED pending the fresh runtime and operator checks. The O4 thresholds below are approved. C1 is the only case in the current handoff.
+[C1 operator handoff](TICKET-97B3B-STAGE-C1.md) includes the [offline projections and restore packet](ticket-97b3b-c1/README.md). Execution and provisioning remain on hold. The O4 thresholds below are approved. C1 is the only case in the current handoff.
 
 ## Independent source review
 
@@ -73,7 +73,9 @@ Example UTC times for an empty queue are an open read claimed at 10:01:00, D at 
 
 **BLOCKED if the intermediate state cannot be proved.** This includes early settlement or failure, pre-issuance poll, drift, absent voucher binding, insufficient timestamps, missed window, missing scheduled read or ambiguous ordering. Preserve observed funds and follow the [shutdown and reconciliation procedure](#stop-handoff-and-disposal). A later correct grant or closure cannot convert a missed observation to PASS. Any premature access, duplicate or conflicting funds separately fails safety checks. No repeat under this case, manual queue edit, time travel, private hint, Stripe resend, forced execution or timer adjustment.
 
-**O4 replay boundary.** A fresh link request or explicit order during the waiting phase sets `due_at=now()` and can clear a lease in the [reservation function](../database/migrations/20261226_ticket_97b3c_oxxo_terminal_failure.sql). During the voucher window keep the tester silent. Count one attempt, one Session, one link and zero grants throughout. Replay the original SID through canonical deduplication before issuance and after scheduled closure. Verify no change to the queue at each replay. The first fresh order after issuance is the post-closure replacement. Record the fresh request while payable as DEFERRED because it would advance the poll. No conclusion about that path follows from a replayed SID.
+**O4 replay boundary.** A fresh link request or explicit order during the waiting phase sets `due_at=now()` and can clear a lease in the [reservation function](../database/migrations/20261226_ticket_97b3c_oxxo_terminal_failure.sql). During the voucher window keep the tester silent. Count one attempt, one Session, one link and zero grants throughout. Replay the original SID through canonical deduplication before issuance and after scheduled closure. Verify no change to the queue at each replay. Require the next fresh order only after closure.
+
+**DEFERRED · required before OXXO sign-off.** A new explicit purchase request with a **new SID** while an issued voucher is still payable must leave the same customer with one attempt, the original Session, one total link, zero extra payable instruments, zero grants and zero confirmations. The next ordinary worker read must clear the pending link request. Capture the updated due time and identify any accelerated read. Exclude that read from scheduled timing proof. A duplicate SID cannot satisfy this condition. Keep the case outside C1 and the approved gate window until separately authorized.
 
 ## Operator sequence
 
