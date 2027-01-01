@@ -1,6 +1,6 @@
 # Ticket 97B.3C · Stripe and WhatsApp sandbox qualification
 
-**Stage B closed · Stage C review HOLD · PR #32 · original application checkpoint `1c80b11e09f3b448085445f219137f5c26db0389`**
+**Stage B closed · Stage C execution HOLD · PR #32 · original application checkpoint `1c80b11e09f3b448085445f219137f5c26db0389`**
 
 ## Stage B evidence
 
@@ -10,7 +10,7 @@
 - **B.3 PASS.** On 2026-12-31 the same sandbox `checkout.session.async_payment_failed` event returned 503 at 17:13:42.304 and 17:13:58.765 UTC. Stripe automatically redelivered at 18:13:14.587 UTC, 59m 32.283s after the first failure. Three private attempts yielded one acceptance. Workbench confirmed the scheduled retry. The operator used no manual resend. Both original success paths returned 200 after restart with the same signing binding. [Filtered B.3 transcript](https://github.com/jmas131/dietavity/pull/32#issuecomment-8262516956)
 - **B.3 cleanup PASS.** The operator confirmed byte-for-byte restoration of the original Nginx configuration, HTTP 200 from both production websites and HTTP 404 from the temporary route. The disposable container, socket and signing binding were removed. The temporary Stripe sandbox webhook was disabled.
 
-The receiver was disconnected from the payment ledger. SQL wake, payment processing, access and delivery remain unqualified. [Stage C review scope](#stage-c-review-scope) requires separate execution approval.
+The receiver was disconnected from the payment ledger. The [static review](TICKET-97B3B-STAGE-C.md#independent-source-review) covers the migration and worker. Connected SQL wake, payment processing, access and delivery remain unqualified. [Stage C review scope](#stage-c-review-scope) requires separate execution approval.
 
 ## Historical A checkpoints
 
@@ -1014,19 +1014,9 @@ Require HTTP 401 **and zero wake executions** for each invalid input. The freshl
 
 ## Stage C review scope
 
-**Decision requested:** approve the following limited sandbox scope for planning. Execution requires separate authorization. Keep both gates OFF. Retain the disabled Stripe destination and closed public route. Use the existing scheduled worker for payment reads. Record connected wake coverage separately as pending.
+**Limited planning approved. Execution on hold.** The [source review and operator plan](TICKET-97B3B-STAGE-C.md) governs the three integrated cases. Both gates remain OFF. Keep the temporary Stripe destination disabled and ingress closed. Scheduled reads alone must establish payment and access. The connected wake path remains outside this exercise.
 
-**Entry.** Pin the reviewed application and inactive workflows. Require independent review of the atomic wake migration and worker, a fresh disposable database with all four payment migrations in order, isolated test credentials, one approved staff recipient, a message cap and an observer. Exclude the preserved A1/A2 stack. Verify both gates OFF and zero case rows before handoff. Any future permission to enable both gates must name the disposable sandbox and stop time.
-
-| Case | Minimum integrated evidence after authorization |
-|---|---|
-| Card decline then success | After an accepted offer, verify “ok” creates no attempt. Use a fresh explicit order. Replay the inbound SID and require one attempt, one payable Session and one link. Decline yields zero grants and confirmations. Pay the same eligible Checkout once. Require the paid evidence below. |
-| Delayed OXXO | Observe a complete unpaid voucher through an authenticated poll. Require zero access and confirmations and block a second payable link. Observe settlement through scheduled reads and apply the same paid checks. |
-| Terminal OXXO and O4 | Reuse the recorded provider findings. On a fresh integrated case require complete failure history, no funds or pending action and scheduled closure as `oxxo_expired`. Measure eligibility from terminal evidence within a pre-agreed limit (20-minute poll plus bounded queue lag). Only a fresh explicit order by the same identity may create one replacement. Replay its inbound, pay once and verify only the replacement grants access. |
-
-**Paid checks.** Match the reserved owner, test Product and Price, quantity one, 49,900 centavos ($499 MXN), paid Session, succeeded intent, captured charge and matching authenticated success event. Compare the provider timestamp with database activation. Require one `paid_90_day` grant lasting 2,160 hours from activation, `paid_active=true` for the intended identity and false for an unrelated control, one canonical confirmation with sandbox acceptance and zero legacy writes. Compare counts and timestamps after further worker ticks. A redirect or webhook alone cannot grant access.
-
-**Exit.** Use the [read-only evidence query](TICKET-97B3C-EVIDENCE.sql) and redacted provider observations before and after each transition. Stop on ambiguous evidence, duplicate effects, routing drift or manual state repair. Record PASS, FAIL or BLOCKED per case, restore both sandbox gates to OFF, verify isolation and hand off evidence. The wider matrix below tracks remaining release checks, including refunds, delivery exceptions and connected recovery. A Stage C subset pass grants no rollout authority.
+The full matrix below is a release backlog. Use its evidence references for the limited cases. Skip every registration, ingress change, forced poll, replay of provider events and fault injection described in older procedures.
 
 ## C · Full paid journey and exception matrix · HOLD
 
