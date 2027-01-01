@@ -38,7 +38,13 @@ The [builder](prepare.py) reuses only the pinned A helper's prerequisite and ver
 | Payment copy | 18 retained nodes with identical internal edges, unchanged Stripe operations, SQL and timers, four worker grant signatures validated against the schema |
 | Staff copy | 54 reachable nodes, one staff entry, no dangling named references, no Stripe-trigger descendants. Retained SQL and V4 policy parameters match |
 | Isolation controls | Unbound, mixed batch, alias, media, wrong account and wrong recipient fixtures were rejected. Mutated timer, extra wake grant and restored legacy trigger each failed validation |
-| Runtime | HOLD. No privileged SQL execution, restore, import, credential binding, provider delivery or payment exercise. Treat pg_catalog checks inside the stream as pending |
+| Runtime | HOLD. The first C1 transaction rolled back at the sequence privilege check. Preserve that target, receipt and original packet. No retry or replacement is authorized. |
+
+### PG17 relation privilege regression
+
+PostgreSQL can reorder AND terms. The two pg_class predicates now guard sequence and table/column calls inside CASE. Their relation kinds and privilege lists are unchanged. The adjacent schema and routine checks operate directly on their own catalogs. No other relation-kind guard was needed.
+
+Run `node docs/ticket-97b3b-c1/check-acl.mjs /absolute/path/to/pglite/dist/index.js` with a trusted local unpack of `@electric-sql/pglite@0.3.14` (PostgreSQL 17.5). This separate regression evaluates the two predicates from bindings.sql against synthetic in-memory objects only. It reproduces the original wrong-kind error and checks allowed Sales USAGE, prohibited worker SELECT, USAGE and UPDATE, PUBLIC access, table grants, column grants and revocation. It accepts no database URL. Keep Section 2 on hold for new authorization.
 
 ## 2. Later authorized DB-only preparation
 

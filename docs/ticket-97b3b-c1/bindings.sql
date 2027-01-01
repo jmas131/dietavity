@@ -73,12 +73,15 @@ BEGIN
                WHERE replace(c.value,' ','')='search_path=pg_catalog,public')
              OR p.proowner <> 'supabase_admin'::regrole
              OR has_function_privilege(worker,p.oid,'EXECUTE WITH GRANT OPTION')))))
+    -- The planner may reorder AND terms. Guard kind-specific calls inside CASE.
     OR EXISTS (SELECT FROM pg_class c WHERE relnamespace='public'::regnamespace
-      AND relkind IN ('r','p','v','m','f') AND
-      (has_table_privilege(worker,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
-       OR has_any_column_privilege(worker,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')))
-    OR EXISTS (SELECT FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='S'
-        AND has_sequence_privilege(worker,oid,'SELECT,USAGE,UPDATE'))
+      AND CASE WHEN relkind IN ('r','p','v','m','f') THEN
+        has_table_privilege(worker,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+        OR has_any_column_privilege(worker,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
+      ELSE false END)
+    OR EXISTS (SELECT FROM pg_class WHERE relnamespace='public'::regnamespace
+      AND CASE WHEN relkind='S' THEN has_sequence_privilege(worker,oid,'SELECT,USAGE,UPDATE')
+      ELSE false END)
     OR has_function_privilege('wa97c1_sales','public.wake_wa_checkout(text)','EXECUTE')
     OR EXISTS (SELECT FROM unnest(allowed) AS r(id)
         WHERE has_function_privilege('wa97c1_sales',r.id,'EXECUTE'))
