@@ -1,6 +1,6 @@
 # Ticket 97B.3B · Section 3 approval sheet
 
-**Technical qualification accepted and stopped.** Use the [read-only observer command](CONNECTED.md#independent-section-3-sign-off) for human sign-off. The following archived commands document the accepted run. Do not repeat them. Keep the stopped runtime, private volume, accepted C1 DB and all earlier evidence intact.
+**Section 3 PASS · closed.** The [independent operator decision](CONNECTED.md#independent-section-3-sign-off) closes this qualification. The following archived commands document the accepted run. Do not repeat them. Preserve the stopped editor, private volume, successful C1 database and all prior evidence.
 
 ## Decision requested
 

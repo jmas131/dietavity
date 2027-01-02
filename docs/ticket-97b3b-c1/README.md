@@ -1,6 +1,6 @@
 # 97B.3B · Offline C1 preparation packet
 
-**Section 2 closed. Section 3 technically accepted.** Use the [independent review command and connected plan](CONNECTED.md). Keep both gates OFF, both principals NOLOGIN, Stripe disabled and PR #32 in draft. Preserve the offline runtime and all A/B and C1 evidence. The original preparation steps below are historical.
+**Sections 2 and 3 closed.** [Operator acceptance](CONNECTED.md#independent-section-3-sign-off) is recorded. [Twilio Sandbox compatibility](TWILIO.md) is prepared for review only. Keep the offline instance stopped, both gates OFF, both principals NOLOGIN, Stripe disabled and PR #32 in draft. Preserve all custody records. Earlier procedures below are archived.
 
 ## 1. Rebuild and verify without services
 
@@ -38,7 +38,7 @@ The [builder](prepare.py) reuses only the pinned A helper's prerequisite and ver
 | Payment copy | 18 retained nodes with identical internal edges, unchanged Stripe operations, SQL and timers, four worker grant signatures validated against the schema |
 | Staff copy | 54 reachable nodes, one staff entry, no dangling named references, no Stripe-trigger descendants. Retained SQL and V4 policy parameters match |
 | Isolation controls | Unbound, mixed batch, alias, media, wrong account and wrong recipient fixtures were rejected. Mutated timer, extra wake grant and restored legacy trigger each failed validation |
-| Runtime | Sections 2 and 3 technically accepted. Offline editor stopped. Retain both database instances and receipts. Independent human review pending. |
+| Runtime | Sections 2 and 3 PASS. Independent retrospective sign-off accepted. Preserve both DB holders, stopped editor and receipts. |
 
 ### PG17 relation privilege regression
 

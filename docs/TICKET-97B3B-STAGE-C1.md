@@ -1,14 +1,14 @@
 # Ticket 97B.3B · Stage C1 operator handoff
 
-**C1 technical qualification accepted. Connected execution on hold.** The [observer command and connected plan](ticket-97b3b-c1/CONNECTED.md) govern the next decision. Preserve the accepted DB and stopped offline editor. Both gates stay OFF, both roles stay NOLOGIN and the temporary Stripe destination stays disabled.
+**Section 3 PASS · closed.** The independent operator accepted the [retrospective comparison](ticket-97b3b-c1/CONNECTED.md#independent-section-3-sign-off). Next is [Twilio Sandbox compatibility preparation](ticket-97b3b-c1/TWILIO.md). Connected execution stays on hold. Both gates remain OFF, both roles NOLOGIN and Stripe disabled.
 
 The [semantic diff](ticket-97b3b-c1/changes.txt) and [artifact fingerprints](ticket-97b3b-c1/approved.sha256) supersede the source-only blockers below for **preparation**. Post-commit role isolation is accepted. Private binding, verified ingress, staff delivery and connected payment behavior still require future evidence. The historical helper stays pinned to its original run. Use only the C1 procedure for a new target.
 
 This packet covers the first card case only. No OXXO issuance, voucher timing run, new event destination, webhook redelivery, legacy tests or production actions. The [Stage C plan](TICKET-97B3B-STAGE-C.md) controls identity, entitlement, reconciliation and shutdown. Use the successful Section 2 cluster for C1.
 
-## Section 3 approval boundary
+## Section 3 closeout
 
-Section 2 PASS is closed. Section 3 passed with 18 and 54 inactive nodes, three disabled entries, six healthy observations and zero recorded activity. Preserve the [qualification record](ticket-97b3b-c1/SECTION-3.md), failed predecessor and A/B inventory. Independent human review is pending. The connected plan supersedes the earlier fresh-restore instruction for this card case only.
+Section 2 PASS is closed. Section 3 passed with 18 and 54 inactive nodes, three disabled entries, six healthy observations and zero recorded activity. Preserve the [qualification record](ticket-97b3b-c1/SECTION-3.md), failed predecessor and A/B inventory. The operator accepted the original execution transcript as the reference for both exact matches. No separate independently signed or sealed copy exists. The connected plan supersedes the earlier fresh-restore instruction for this card case only.
 
 ## Original read-only isolation record
 
@@ -64,7 +64,7 @@ All rows require zero legacy writes and zero connected Stripe deliveries. Use th
 The sandbox owner and a second observer must complete the following outside the PR. Use aliases and checkmarks in the general report. Keep secret values, raw identities, provider payloads and links private. Require a distinct execution decision.
 
 1. Record the separate execution decision, exact revision, case alias, run label, time window, hard stop, operator, observer, approved test account and staff consent. Cap C1 at two hours, one staff recipient, one Checkout, one decline, one successful test capture of $499 MXN, one payment confirmation, ten distinct staff inbounds and twenty total outbound messages. No real funds. No second link.
-2. Preserve the successful Section 2 cluster. Before any later binding follow the [private route and custody review](ticket-97b3b-c1/CONNECTED.md#1-resolve-the-database-route-first). Do not repeat the restore. Prove the same immutable target, empty ledgers, effective privileges and closed gates before any traffic.
+2. Preserve the successful Section 2 cluster. Before any later binding follow the [private route and custody review](ticket-97b3b-c1/CONNECTED.md#1-copy-the-stopped-c1-cluster-after-dba-approval). Do not repeat the restore. Prove the same immutable target, empty ledgers, effective privileges and closed gates before any traffic.
 3. Compare [the disposable graph delta](ticket-97b3b-c1/changes.txt) and [binding plan](ticket-97b3b-c1/README.md#binding-map-for-future-review) against the pinned source. Require all runtime, staff and provider isolation proofs before execution.
 4. Confirm the stop owner can immediately block inbound, both schedules and dispatch egress, restore OFF on both commercial settings, retire existing sessions, reconcile ambiguous writes and preserve evidence. List all disposable IDs and approved disposal boundaries privately. Missing ownership or any drift keeps the case BLOCKED.
 

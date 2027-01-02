@@ -1,8 +1,21 @@
 # C1 connected sandbox approval plan
 
-**Conditional design acceptance. Execution on hold.** Technical qualification is closed. Independent human sign-off remains outstanding. Start with the [read-only review](#independent-section-3-sign-off) and the [execution sequence](#shortest-safe-sequence). Both gates stay OFF, both roles stay NOLOGIN and the temporary Stripe webhook stays disabled. No connected provisioning, provider changes, activation, model requests, messages or payments are authorized.
+**Section 3 PASS · closed.** The [operator decision](#independent-section-3-sign-off) completes offline qualification. The [Twilio-only worksheet](TWILIO.md) is prepared. Connected execution stays on hold. Both gates remain OFF, both roles NOLOGIN and the temporary Stripe webhook disabled. No provider changes, staff traffic, credentials, provisioning, workflow activation or payments are authorized.
 
 ## Independent Section 3 sign-off
+
+**PASS · closed by independent operator review.** The read-only observer check succeeded. The operator independently compared both fingerprints with the original execution transcript and accepted both exact matches for retrospective sign-off. The operator's acceptance in the Ticket 97B.3B conversation closes the observer requirement. This was a retrospective comparison. No independently signed or sealed copy exists.
+
+| Evidence | Contemporaneous reference | Operator result |
+|---|---|---|
+| Draft fingerprint | Section 3B import output, repeated in 3C before startup and after observation | Exact match |
+| Final receipt SHA-256 | Original read-only verification output after the container stopped, covering the saved final observation receipt | Exact match |
+
+The private execution transcript holds the reference values. Preserve that transcript, the operator decision, source pin `a2e2ba44fec62d3b4ea009f1a04271a4b4065e1e`, all three private evidence folders, prior inventories, stopped runtime and private SQLite volume. Preserve both C1 DB holders and A/B resources. Keep private paths and raw receipts out of the PR. Never regenerate a reference from the file under review. Any later discrepancy is a custody incident and blocks progression.
+
+### Archived review method
+
+The following is the original read-only comparison procedure. It is retained for custody and requires no further run.
 
 On the original trusted Mac, use a clean checkout containing this sheet. The custodian privately supplies the **inventory folder** containing `before.json`, `source` and `path`, and the **successful Section 2 folder** containing `db.id`. Use absolute paths from the original custody record. The inventory's path receipt locates the third folder. Never guess by prefix or use the failed predecessor. Leave all three folders private and unmodified.
 
@@ -14,13 +27,13 @@ python3 -IB docs/ticket-97b3b-c1/observe.py '/absolute/private/inventory' '/abso
 
 The [reader](observe.py) compares existing receipts and reads local Docker metadata only. It prints redacted counts and fingerprints. It never starts the runtime, opens SQLite, connects to PostgreSQL or contacts a provider. Any exception, missing evidence or discrepancy means **HOLD**. Keep raw material private. Do not regenerate it.
 
-The independent reviewer must make these comparisons before signing.
+The observer procedure required the following comparisons.
 
 1. Compare the UTC window, approved scope and commit `a2e2ba44fec62d3b4ea009f1a04271a4b4065e1e` to the original approval. Match the repository digest to the [approved pin](SECTION-3.md) and compare the local image ID separately to the original private record. Compare the final receipt hash and draft fingerprint against the separately retained operator record. A local comparison alone cannot authenticate its own source.
 2. Require two inactive drafts (18 and 54 nodes), three disabled entries, six zero counts and identical stage, pre-boot and final fingerprints. Expect 6 healthy samples over 150,045 ms. The accepted result covers a stopped, exit-zero editor, zero restarts, network none, no published ports and its exclusive volume. The six counters cover credentials, sharing, webhooks, execution rows, execution data and publication. Schedules are excluded by disabled entries and inactive drafts.
 3. Compare the prior inventories (12 containers, 51 volumes, 5 networks) with the protected custody list, including the failed predecessor, A/B and successful DB. Match the existing Section 2 OFF/NOLOGIN and zero-data receipt, the operator's disabled Stripe record and the execution authority. Use contemporaneous evidence for past state. Missing independent corroboration stays HOLD.
 
-Record privately `observer alias | UTC | case | source | receipt SHA-256 | inventory match | controls match | PASS/HOLD | signature`. Record the review as retrospective. Any missing required live witness needs an explicit owner disposition before progression. Sign-off does not grant connection rights.
+The operator accepted the contemporaneous transcript for this retrospective review. Future decisions require their own authority.
 
 ## Smallest connected topology
 
@@ -105,15 +118,15 @@ Permit outbound access only to the declared services and provider paths. Reject 
 | Response | Reject invalid signatures before n8n. Discard valid but disallowed traffic at the edge with no business action. Use the existing edge's replay controls for duplicate event IDs, keeping the staff ledger's original Message SID as the business key. Acknowledge duplicates with 200. Never infer success from the listener acknowledgement. Restrict retries to the open run, retain the deny rule after shutdown and block late delivery. [Delivery and duplication](https://www.twilio.com/docs/events/event-delivery-and-duplication) |
 | All outbound | Verify the actual WhatsApp account and sandbox From, and the canonical staff session as To, on every final request. Abort mismatches without redirect. Require consent, time window, staff caps and ledger ownership at dispatch. No other number, fallback or template. |
 
-**Release proof.** Prefer a matching retained, privately attested signed Sandbox receipt. Otherwise, only with separate messaging permission and both gates OFF, keep upstream forwarding closed and use one neutral consenting staff text for an edge-only check. Account for it in the approved staff budget. On this edge-only request, return 200 after verification and consume it permanently, with no response message or later replay. Record redacted signature, event type/version, one-item shape, pair, SID format and zero-media booleans. A generic test event cannot prove WhatsApp Sandbox delivery. Check unsigned, altered-body, wrong sender, wrong account, mixed-batch and late fixtures privately at the edge with zero forwards. Do not repeat Section 3 or use live traffic for negative controls. Never contact a second number. Erase raw material under the evidence policy. If legitimate WhatsApp evidence cannot meet the existing shape, mark messaging BLOCKED and halt before activation.
+**Compatibility evidence.** Use the [one-message decision sheet](TWILIO.md) before any connected setup. An approved matching receipt can settle this point without another delivery. If staff-only delivery cannot satisfy the existing first hop, block activation. Preserve the unmodified projections.
 
 ## Shortest safe sequence
 
 | Release | Owner and actions in order | Stop point |
 |---|---|---|
-| Now | Independent observer reads the retained record and signs. DBA and messaging owner accept or reject the preconditions on paper. | No runtime action. Any unresolved proof is HOLD. |
+| Now | Section 3 closed. Review the [Twilio-only worksheet](TWILIO.md) and identify an existing attested receipt if available. | Planning only. No provider or runtime action. |
+| Separately authorized messaging proof | Only if existing evidence is insufficient, use the current isolated HTTPS edge and a single consenting staff inbound under an explicit messaging window. | Require verified closure and zero forwards. HOLD or BLOCKED stops progression. |
 | Authorized preparation | Verify cold state → copy and compare → boot the copy privately → prove identity and OFF/NOLOGIN → prepare one private n8n, private V4 and filtered routes from the approved inputs. Keep both principals NOLOGIN. Temporary direct logins and provider bindings need explicit scope, unique secrets and a fresh OFF check on the copy. | Drafts inactive, gates OFF, provider delivery blocked. |
-| Authorized messaging proof | Establish the dedicated Sandbox and one sink/subscription behind the closed edge. Obtain the signed staff shape and denial evidence, or use approved existing proof. | No inbound forwarded to n8n. No activation if proof is missing. |
 | Authorized C1 only | Reconcile run and queue, restore the three entry flags on connected copies only, open the approved gate window, worker first, Sales behind the closed edge, verify one subscription and two empty ticks, then admit staff. Follow the existing decline and same-Checkout success sequence once. | Close immediately on drift, deadline or completion. No extra case. |
 | Shutdown | Close inbound and dispatch first, stop Sales and both schedules, account for in-flight actions, isolate the copy and lock down direct sessions. Restore OFF/NOLOGIN, verify quiescence and reconcile. | Retain the original and offline editor untouched. Preserve the connected copy separately for disposition. |
 
@@ -121,7 +134,7 @@ One written authorization may name several future steps explicitly. Each stop po
 
 ## Authorization and case order
 
-1. **Observer close.** Obtain independent Section 3 signature. Owner and observer verify the protected list, trusted source, expiry, UTC cutoff, rollback, exact scope and staff consent. Record one run alias and a stop owner. Missing ownership or unresolved DB or Twilio topology keeps the case blocked.
+1. **Custody and scope.** Carry forward the accepted retrospective review. Owner and observer verify the protected list, trusted source, expiry, UTC cutoff, rollback, exact scope and staff consent. Record one run alias and a stop owner. Missing ownership or unresolved DB or Twilio topology keeps the case blocked.
 2. **Connected preparation, separate authority.** Only after explicit permission for the topology and each binding, prepare the private copy and services, direct DB sessions and unpublished copies. Keep both gates OFF and all three entries disabled. Keep staff inbound and dispatch blocked. Verify the [handoff baseline](../TICKET-97B3B-STAGE-C1.md), immutable target, negative controls, provider inventory, clean queue, redacted observation and stop controls. Pause for a second decision. No delivery, order, trigger registration or payment.
 3. **Case window, separate authority.** Only after explicit approval for the C1 gate window, triggers, model calls, staff messages, original SID replays and test transactions may the DBA scope both gates to C1 sessions, recycle connections and verify the effective readings. Restore only the three reviewed entry flags on the connected copies. Activate the worker first. Verify the two original one-minute jobs and no other schedules. Open the Sales trigger behind the signature guard with staff traffic held. Confirm one correct subscription and two clean minute ticks before releasing staff traffic. Never expose the test or editor routes.
 4. **Execute the [existing card script](../TICKET-97B3B-STAGE-C1.md#card-execution-sequence) once.** Two hours maximum, one staff recipient, ten unique inbounds, twenty sends total, one Checkout, one test decline then one successful test capture on that same Session. Require actual post-decline evidence before success. Preserve the four-minute link, 23-minute reconciliation and three-minute confirmation bounds, exact owner, one 2,160-hour grant, one accepted confirmation, unchanged replay and zero legacy effects. Verify the same staff binding, attempt and Session after each SID replay, no early grant, control always unpaid and exactly one ledger obligation and one device receipt. An ordinary food turn must use the resulting access. Stop at the first missing checkpoint. Use only scheduled polling. No forced reads by the worker, Stripe wake, live funds, second link or OXXO case. The new purchase request while a voucher is still payable remains deferred.
