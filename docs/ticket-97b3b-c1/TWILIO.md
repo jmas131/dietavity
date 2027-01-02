@@ -2,6 +2,8 @@
 
 **PREPARED · execution HOLD.** Section 3 is [closed](CONNECTED.md#independent-section-3-sign-off). Determine whether one authentic WhatsApp Sandbox inbound meets the [native trigger contract](CONNECTED.md#4-retain-the-native-twilio-trigger) unchanged.
 
+The [Stage B VPS change sheet](TWILIO-VPS.md) is ready for operator review. Keep the admission window closed pending infrastructure release and a separate witnessed readiness decision. The existing offline evidence stands.
+
 One consenting staff member, one inbound maximum, zero replies and zero forwards. Reuse the approved HTTPS edge. No new services or application credentials. Keep n8n stopped and PG disconnected, both gates OFF, both roles NOLOGIN and Stripe disabled. No workflow, V4, model, provider send or payment action.
 
 ## 1. Review existing evidence first
