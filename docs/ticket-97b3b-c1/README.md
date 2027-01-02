@@ -1,6 +1,6 @@
 # 97B.3B · Offline C1 preparation packet
 
-**Stop after section 1 today.** Both gates stay OFF. Stripe stays disabled with no public or private wake. PR #32 remains a draft. This bundle is for one disposable card case. Keep [A/B evidence](../TICKET-97B3C-SANDBOX-RUNBOOK.md#stage-b-evidence) and all prior storage, names and networks intact. [Case assertions and shutdown](../TICKET-97B3B-STAGE-C1.md) remain conditional on separate authority. A static pass cannot attest runtime isolation.
+**Section 2 PASS approved and closed.** [Section 3 is prepared for review](SECTION-3.md). Stop before provisioning. The historical restore command is closed. Both gates stay OFF. Stripe stays disabled with no public or private wake. PR #32 remains a draft. This bundle is for one disposable card case. Keep [A/B evidence](../TICKET-97B3C-SANDBOX-RUNBOOK.md#stage-b-evidence) and all prior storage, names and networks intact. [Case assertions and shutdown](../TICKET-97B3B-STAGE-C1.md) remain conditional on separate authority. A static pass cannot attest runtime isolation.
 
 ## 1. Rebuild and verify without services
 
@@ -38,15 +38,15 @@ The [builder](prepare.py) reuses only the pinned A helper's prerequisite and ver
 | Payment copy | 18 retained nodes with identical internal edges, unchanged Stripe operations, SQL and timers, four worker grant signatures validated against the schema |
 | Staff copy | 54 reachable nodes, one staff entry, no dangling named references, no Stripe-trigger descendants. Retained SQL and V4 policy parameters match |
 | Isolation controls | Unbound, mixed batch, alias, media, wrong account and wrong recipient fixtures were rejected. Mutated timer, extra wake grant and restored legacy trigger each failed validation |
-| Runtime | HOLD. The first C1 transaction rolled back at the sequence privilege check. Preserve that target, receipt and original packet. No retry or replacement is authorized. |
+| Runtime | Section 2 PASS accepted on a fresh target after the guarded ACL correction. Preserve both DB targets and evidence. Section 3 still needs explicit approval. |
 
 ### PG17 relation privilege regression
 
 PostgreSQL can reorder AND terms. The two pg_class predicates now guard sequence and table/column calls inside CASE. Their relation kinds and privilege lists are unchanged. The adjacent schema and routine checks operate directly on their own catalogs. No other relation-kind guard was needed.
 
-Run `node docs/ticket-97b3b-c1/check-acl.mjs /absolute/path/to/pglite/dist/index.js` with a trusted local unpack of `@electric-sql/pglite@0.3.14` (PostgreSQL 17.5). This separate regression evaluates the two predicates from bindings.sql against synthetic in-memory objects only. It reproduces the original wrong-kind error and checks allowed Sales USAGE, prohibited worker SELECT, USAGE and UPDATE, PUBLIC access, table grants, column grants and revocation. It accepts no database URL. Keep Section 2 on hold for new authorization.
+Run `node docs/ticket-97b3b-c1/check-acl.mjs /absolute/path/to/pglite/dist/index.js` with a trusted local unpack of `@electric-sql/pglite@0.3.14` (PostgreSQL 17.5). This separate regression evaluates the two predicates from bindings.sql against synthetic in-memory objects only. It reproduces the original wrong-kind error and checks allowed Sales USAGE, prohibited worker SELECT, USAGE and UPDATE, PUBLIC access, table grants, column grants and revocation. It accepts no database URL. Section 2 is closed. Do not restore again.
 
-## 2. Later authorized DB-only preparation
+## 2. DB-only preparation · completed and closed
 
 These steps are for a separately authorized operator and independent observer. **Keep these instructions inert during offline review.** Recheck the OFF posture, staff scope, image approval, current input digests and collision inventory. Require exclusive control of a new namespace, a secret-free terminal history and private mode-0700 evidence storage. Block on Docker overrides, changed daemon or artifacts, old names, nonlocal context, existing data, a socket proxy or shared mounts. The target is a new isolated cluster. Existing A1 has the same logical database name. Never address it by name, current shell connection, host port or prior run ID.
 
@@ -193,6 +193,8 @@ Require six true flags, three zeros, two locked roles with four true flags each,
 At this checkpoint the worker and Sales principals deliberately cannot log in. Test effective catalog rights from the owner and inspect SET LOCAL ROLE inside a read-only transaction if desired. The [future gate receipts](../TICKET-97B3B-STAGE-C1.md) for direct n8n connections apply only after separate credential and runtime approval. Keep both principals locked at handoff.
 
 ## 3. Inactive graph review and private dependencies
+
+[Approval sheet and operator commands](SECTION-3.md) · pending approval. Use the previously accepted Section 2 receipt. Keep the sealed DB disconnected.
 
 A later runtime review must compare [the graph delta](changes.txt) before any import. Recreate no source identity. Both copies omit credentials, workflow IDs, pin data, callback IDs, inherited error routing and historical account references. They are inactive, have no execution payload retention settings enabled, and use unbound values. Startup, import, private binding, provider contact, changing login status, publishing and test execution each remain subject to the execution hold.
 

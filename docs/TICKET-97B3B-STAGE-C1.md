@@ -2,9 +2,13 @@
 
 **Offline artifacts verified. Runtime HOLD.** The [C1 preparation packet](ticket-97b3b-c1/README.md) supplies the four-migration restore, two inactive projections, source and output checksums, and the operator steps. No provisioning or execution is authorized. Keep both gates OFF, the temporary Stripe destination disabled and the route absent. Preserve all Stage A/B resources and evidence.
 
-The [semantic diff](ticket-97b3b-c1/changes.txt) and [artifact fingerprints](ticket-97b3b-c1/approved.sha256) supersede the source-only blockers below for **preparation**. Installation, grants, authenticated trigger behavior, staff delivery and connected payment behavior remain unverified. The historical helper stays pinned to its original run. Use only the C1 procedure for a new target.
+The [semantic diff](ticket-97b3b-c1/changes.txt) and [artifact fingerprints](ticket-97b3b-c1/approved.sha256) supersede the source-only blockers below for **preparation**. Post-commit role isolation is accepted. Private binding, verified ingress, staff delivery and connected payment behavior still require future evidence. The historical helper stays pinned to its original run. Use only the C1 procedure for a new target.
 
 This packet covers the first card case only. No OXXO issuance, voucher timing run, new event destination, webhook redelivery, legacy tests or production actions. The [Stage C plan](TICKET-97B3B-STAGE-C.md) controls identity, entitlement, reconciliation and shutdown. Use only the C-specific procedure for a future fresh case.
+
+## Section 3 approval boundary
+
+Section 2 PASS is accepted. Both gates are OFF and the Sales and worker database principals remain NOLOGIN. Preserve the earlier failed restore and every A/B resource. The [operator sheet](ticket-97b3b-c1/SECTION-3.md) describes a new offline editor using private SQLite, two unpublished drafts and three disabled entry nodes. Preparation is complete. Provisioning, importing and starting the local process remain on hold. Credentials, workflow execution, activation and provider testing require separate authority.
 
 ## Original read-only isolation record
 
