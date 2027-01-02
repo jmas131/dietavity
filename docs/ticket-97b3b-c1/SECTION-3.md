@@ -1,6 +1,6 @@
 # Ticket 97B.3B · Section 3 approval sheet
 
-**Approval pending. Runtime unqualified.** Section 2 PASS is accepted and closed. Keep the successful C1 DB, failed predecessor, original evidence and every A/B resource intact. The only proposed targets are one **new** n8n container and one **new** local volume. This procedure ends with two stopped, unpublished drafts. It cannot transition into payment execution.
+**Technical qualification accepted and stopped.** Use the [read-only observer command](CONNECTED.md#independent-section-3-sign-off) for human sign-off. The following archived commands document the accepted run. Do not repeat them. Keep the stopped runtime, private volume, accepted C1 DB and all earlier evidence intact.
 
 ## Decision requested
 

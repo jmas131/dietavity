@@ -1,6 +1,6 @@
 # 97B.3B · Offline C1 preparation packet
 
-**Section 2 PASS approved and closed.** [Section 3 is prepared for review](SECTION-3.md). Stop before provisioning. The historical restore command is closed. Both gates stay OFF. Stripe stays disabled with no public or private wake. PR #32 remains a draft. This bundle is for one disposable card case. Keep [A/B evidence](../TICKET-97B3C-SANDBOX-RUNBOOK.md#stage-b-evidence) and all prior storage, names and networks intact. [Case assertions and shutdown](../TICKET-97B3B-STAGE-C1.md) remain conditional on separate authority. A static pass cannot attest runtime isolation.
+**Section 2 closed. Section 3 technically accepted.** Use the [independent review command and connected plan](CONNECTED.md). Keep both gates OFF, both principals NOLOGIN, Stripe disabled and PR #32 in draft. Preserve the offline runtime and all A/B and C1 evidence. The original preparation steps below are historical.
 
 ## 1. Rebuild and verify without services
 
@@ -38,7 +38,7 @@ The [builder](prepare.py) reuses only the pinned A helper's prerequisite and ver
 | Payment copy | 18 retained nodes with identical internal edges, unchanged Stripe operations, SQL and timers, four worker grant signatures validated against the schema |
 | Staff copy | 54 reachable nodes, one staff entry, no dangling named references, no Stripe-trigger descendants. Retained SQL and V4 policy parameters match |
 | Isolation controls | Unbound, mixed batch, alias, media, wrong account and wrong recipient fixtures were rejected. Mutated timer, extra wake grant and restored legacy trigger each failed validation |
-| Runtime | Section 2 PASS accepted on a fresh target after the guarded ACL correction. Preserve both DB targets and evidence. Section 3 still needs explicit approval. |
+| Runtime | Sections 2 and 3 technically accepted. Offline editor stopped. Retain both database instances and receipts. Independent human review pending. |
 
 ### PG17 relation privilege regression
 
@@ -194,7 +194,7 @@ At this checkpoint the worker and Sales principals deliberately cannot log in. T
 
 ## 3. Inactive graph review and private dependencies
 
-[Approval sheet and operator commands](SECTION-3.md) · pending approval. Use the previously accepted Section 2 receipt. Keep the sealed DB disconnected.
+[Archived operator sheet](SECTION-3.md) and [independent sign-off](CONNECTED.md#independent-section-3-sign-off). Keep the accepted C1 database disconnected.
 
 A later runtime review must compare [the graph delta](changes.txt) before any import. Recreate no source identity. Both copies omit credentials, workflow IDs, pin data, callback IDs, inherited error routing and historical account references. They are inactive, have no execution payload retention settings enabled, and use unbound values. Startup, import, private binding, provider contact, changing login status, publishing and test execution each remain subject to the execution hold.
 
