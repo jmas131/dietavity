@@ -92,7 +92,9 @@ image_id="$(d image inspect --format '{{.Id}}' "$image")"
 test "$(d image inspect --format '{{.Os}}/{{.Architecture}} {{index .Config.Labels "org.opencontainers.image.version"}}' "$image")" = 'linux/arm64 2.50.12'
 test "$(d image inspect --format '{{json .RepoDigests}}' "$image" | grep -Fc "\"$image\"")" = 1
 test "$(d image inspect --format '{{.Config.User}}' "$image")" = node
-test "$image_id" = "${image##*@}"
+# Resolve the approved repository reference and the local image ID independently.
+test "$(d image inspect --format '{{.Id}}' "$image_id")" = "$image_id"
+d image inspect --format '{{json .RepoDigests}}' "$image_id" | python3 -IB -c 'import json,sys; assert json.load(sys.stdin).count(sys.argv[1]) == 1' "$image"
 db="$(cat "$prior/db.id")"
 marker="$(cat "$prior/run.marker")"
 [[ "$db" =~ ^[0-9a-f]{64}$ && "$marker" =~ ^[0-9a-f]{48}$ ]]
