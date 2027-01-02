@@ -1,0 +1,64 @@
+{
+  "name": "Dietavity Private Sandbox Wake (Ticket 97B.3C)",
+  "active": false,
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveExecutionProgress": false,
+    "saveManualExecutions": false
+  },
+  "nodes": [
+    {
+      "name": "Receive Private Hint",
+      "id": "wa97-private-hint",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "672f627e-6d42-4710-874e-211fe8ab8283",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "wa97-sandbox-wake",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "responseData": "firstEntryJson",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "WA97 Private Sandbox Header"
+        }
+      }
+    },
+    {
+      "name": "Validate and Acknowledge",
+      "id": "wa97-validate-hint",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "function validHint(hint, events) {\n  return !!hint && Object.keys(hint).length === 3\n    && typeof hint.event_id === 'string' && /^evt_[a-zA-Z0-9]{1,128}$/.test(hint.event_id)\n    && events.includes(hint.type)\n    && typeof hint.session_id === 'string' && /^cs_test_[a-zA-Z0-9]{1,192}$/.test(hint.session_id);\n}\nconst { headers, body } = $input.first().json;\nif (headers?.[\"content-type\"] !== \"application/json\" ||\n    !/^[a-f0-9]{64}$/.test(headers[\"x-wa97-token\"] || \"\") ||\n    !validHint(body, [\"checkout.session.completed\",\"checkout.session.async_payment_succeeded\",\"checkout.session.async_payment_failed\"])) throw Error(\"Invalid private hint\");\nreturn [{ json: { accepted: true } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Receive Private Hint": {
+      "main": [
+        [
+          {
+            "node": "Validate and Acknowledge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

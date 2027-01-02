@@ -7,7 +7,7 @@
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
+const v4MemoryPayload = require('../test-support/v4-memory-payload');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
@@ -38,16 +38,9 @@ function run(sql) {
 function v4Payload(claimed, body) {
   const expression = node(sales, 'Reserve V4 Reply With Memory').parameters.options.queryReplacement;
   assert.match(expression, /^=\{\{/);
-  const serialized = vm.runInNewContext(expression.slice(3, -2), {
-    JSON,
-    $execution: { id: claimed.processing_owner },
-    $json: { logical_assistant_response: body, whatsapp_parts: [body], memory_updates: [] },
-    $: name => {
-      assert.equal(name, 'Claim Next Session Inbound');
-      return { item: { json: claimed } };
-    },
-  });
-  return JSON.parse(serialized);
+  return v4MemoryPayload(expression, claimed, {
+    logical_assistant_response: body, whatsapp_parts: [body], memory_updates: [],
+  }, claimed.processing_owner);
 }
 
 test('recovery poller qualification uses generated canonical claim, error-release, V4 reservation, and completion SQL', { skip: !url ? 'LOCAL_SUPABASE_DB_URL is required' : false }, () => {

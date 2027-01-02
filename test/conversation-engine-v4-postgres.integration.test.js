@@ -5,7 +5,7 @@
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
+const v4MemoryPayload = require('../test-support/v4-memory-payload');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
@@ -57,16 +57,7 @@ function v4ReservationPayload(claimed, formatted, executionId = 'owner-v4') {
   assert.ok(node, 'Reserve V4 Reply With Memory workflow node is required');
   const expression = node.parameters.options.queryReplacement;
   assert.equal(expression.endsWith('}}'), true, 'V4 reservation expression must close');
-  const serialized = vm.runInNewContext(expression.slice(3, -2), {
-    JSON,
-    $execution: { id: executionId },
-    $json: formatted,
-    $: name => {
-      assert.equal(name, 'Claim Next Session Inbound');
-      return { item: { json: claimed } };
-    },
-  });
-  return JSON.parse(serialized);
+  return v4MemoryPayload(expression, claimed, formatted, executionId);
 }
 
 test('V4 durable memory and outbound reservation integration', { skip: !url ? 'LOCAL_SUPABASE_DB_URL is required' : false }, () => {
